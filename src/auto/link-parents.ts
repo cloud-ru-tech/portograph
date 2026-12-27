@@ -2,12 +2,11 @@ import { enters } from './box.js';
 import { boxesOverlap } from '../geometry/rotated-box.js';
 import { bodySpans, haloOrder } from './halo.js';
 import type { Box } from '../geometry/types.js';
-import type { Pin, Point, TreeBody, Wire } from './types.js';
+import type { Point, TreeBody, Wire } from './types.js';
 
-/** What a cell tree reads of a drawing, so that the export of a hand layout can ask for one too. */
-interface Tree<B extends TreeBody, W extends Pick<Wire, 'id' | 'from' | 'to' | 'points'>> {
-  items: readonly B[]; links: readonly W[]; pins: readonly Pick<Pin, 'id' | 'owner'>[];
-}
+/** A link of a cell tree, or a bus, which has more than two ends: the ids of the bodies on which it ends, its drawn lines, and
+ * the box of its painted label, turned with its run. */
+export interface TreeLink { id: string; ends: readonly string[]; lines: readonly (readonly Point[])[]; label?: Box | undefined }
 
 /**
  * The cell tree of a draw.io file: the bodies in the order in which draw.io paints them, and the parent of each link by id,
@@ -23,22 +22,22 @@ interface Tree<B extends TreeBody, W extends Pick<Wire, 'id' | 'from' | 'to' | '
  * opposite orders. Then the one that costs fewer links gives way, and such a link moves up to the first holder after which no
  * body covers it. The layer paints its links last, so it always ends that walk.
  *
- * `lines` is the drawn path of each link by id, and `label` the box of its painted label, turned with its run. The order depends on the drawing, never on the order of its lists (R3).
+ * The order depends on the drawing, never on the order of its lists (R3).
  */
-export function drawioTree<B extends TreeBody, W extends Pick<Wire, 'id' | 'from' | 'to' | 'points'>>(
-  d: Tree<B, W>, lines: ReadonlyMap<string, readonly Point[]>, label: (w: W) => Box | undefined,
+export function drawioTree<B extends TreeBody>(
+  d: { items: readonly B[]; links: readonly Pick<Wire, 'points'>[] }, links: readonly TreeLink[],
 ): { order: B[]; parents: Map<string, string | undefined> } {
-  const items = new Map(d.items.map(b => [b.id, b])), owners = new Map(d.pins.map(t => [t.id, items.get(t.owner)!]));
+  const items = new Map(d.items.map(b => [b.id, b]));
   /** The body and the frames around it, the innermost first. */
   const chain = (b: B | undefined) => {
     const up: B[] = [];
     for (; b; b = b.parent === undefined ? undefined : items.get(b.parent)) up.push(b);
     return up;
   };
-  const held = d.links.map(w => {
-    const from = owners.get(w.from)!, to = owners.get(w.to)!, other = new Set(chain(to));
-    const holders = chain(from).filter(b => other.has(b) && (b.kind === 'group' || from === to)).map(b => b.id);
-    return { w, holders, over: holders.length ? covering(d.items, lines.get(w.id)!, label(w)) : [] };
+  const held = links.map(link => {
+    const [first, ...rest] = link.ends.map(id => chain(items.get(id))), own = new Set(link.ends).size === 1;
+    const holders = first!.filter(b => rest.every(up => up.includes(b)) && (b.kind === 'group' || own)).map(b => b.id);
+    return { id: link.id, holders, over: holders.length ? covering(d.items, link) : [] };
   });
 
   // `before.get(a)!.get(b)` is the number of links that need the subtree of `a` before the subtree of its sibling `b`.
@@ -90,15 +89,15 @@ export function drawioTree<B extends TreeBody, W extends Pick<Wire, 'id' | 'from
   }
 
   const spans = bodySpans(d, order);
-  return { order, parents: new Map(held.map(({ w, holders, over }) =>
-    [w.id, holders.find(id => over.every(b => spans.get(b.id)!.start <= spans.get(id)!.end))])) };
+  return { order, parents: new Map(held.map(({ id, holders, over }) =>
+    [id, holders.find(id => over.every(b => spans.get(b.id)!.start <= spans.get(id)!.end))])) };
 }
 
 /** The bodies that hide a part of a link when they paint after it: the line enters them, or its painted label reaches into them. */
-function covering<B extends TreeBody>(bodies: readonly B[], line: readonly Point[], label: Box | undefined): B[] {
-  const runs = line.slice(1).map((b, i) => {
+function covering<B extends TreeBody>(bodies: readonly B[], { lines, label }: TreeLink): B[] {
+  const runs = lines.flatMap(line => line.slice(1).map((b, i) => {
     const a = line[i]!;
     return { a, b, minX: Math.min(a.x, b.x), maxX: Math.max(a.x, b.x), minY: Math.min(a.y, b.y), maxY: Math.max(a.y, b.y) };
-  });
+  }));
   return bodies.filter(b => (label && boxesOverlap(label, b)) || runs.some(run => enters(run, b)));
 }

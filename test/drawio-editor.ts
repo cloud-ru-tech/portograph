@@ -72,5 +72,12 @@ export class Edit {
     }
     return this;
   }
+  ids(): string[] { return Array.from(this.doc.getElementsByTagName('*')).flatMap(e => e.getAttribute('id') ?? []); }
+  /** The absolute point where an edge leaves its source (`exit`) or enters its target (`entry`). */
+  end(id: string, which: 'exit' | 'entry'): [number, number] {
+    const cell = this.cell(id), b = this.box(cell.getAttribute(which === 'exit' ? 'source' : 'target')!);
+    const at = (axis: 'X' | 'Y') => Number(new RegExp(`(?:^|;)${which}${axis}=([^;]+)`).exec(cell.getAttribute('style')!)![1]);
+    return [b.x + at('X') * b.w, b.y + at('Y') * b.h];
+  }
   text(): string { return new XMLSerializer().serializeToString(this.doc as never); }
 }

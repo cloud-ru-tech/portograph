@@ -174,6 +174,8 @@ export function compareRenders(c: CompareInput) {
   const say = (kind: string, id: string, text: string) => { if (!c.reported.has(`${kind} ${id}`)) out.push(`${kind} ${id}: ${text}`); };
   const nodes = new Set(c.original.nodes.map(n => n.id)), groups = new Set(c.original.groups.map(g => g.id));
   const links = new Map(c.original.links.filter(l => !l.bus).map(l => [l.id, l]));
+  // The input file has no parent for a bus: the export puts it in a frame, so a drop in another cell is a move.
+  const buses = new Set((c.original.buses ?? []).map(b => b.id));
   const pillOwner = new Map<string, string>((c.original.ports ?? []).flatMap(s => s.port ? [[`pg:port:${s.point}`, portSlotOwner(s).id]] : []));
   const pills = new Set(pillOwner.keys());
   const portFrames = new Set((c.original.ports ?? []).flatMap(s => s.group === undefined ? [] : [s.group]));
@@ -221,7 +223,7 @@ export function compareRenders(c: CompareInput) {
     if (!e && c.legendUnknown && id.startsWith('pg:legend:')) continue;
     if (!e) { say('missing', id, 'the drawio file has no such cell; the layout file cannot delete it'); continue; }
     if (e.value !== o.value && e.value !== r?.value) say('text', id, `the text is "${e.value}" in drawio; the layout file holds no text, edit the input file`);
-    if (e.vertex && e.parent !== o.parent && e.parent !== r?.parent) say('parent', id, `the cell is in ${e.parent ?? 'no parent'} in drawio, but in ${o.parent} in the input file`);
+    if (e.vertex && !buses.has(id) && e.parent !== o.parent && e.parent !== r?.parent) say('parent', id, `the cell is in ${e.parent ?? 'no parent'} in drawio, but in ${o.parent} in the input file`);
     // Style keys: each key that the owner changed must be in the result. A key that the import reads on this kind of
     // cell is compared below by what it draws.
     const read = links.has(id) ? LINK_STYLE : groups.has(id) ? GROUP_STYLE : NONE;
@@ -373,9 +375,10 @@ export function compareRenders(c: CompareInput) {
       // Reconnecting an unlabelled edge can reset its relative geometry without moving a label.
       if (!e.value && !o.value) return;
     }
-    // The label of the link: the layout file holds a fraction along the line, and the import does not read a drag.
+    // The label of the link: the layout file holds a fraction along the line, and the import does not read a drag. draw.io also
+    // writes a new fraction when a person drags a run, so the fraction of a link without a label says nothing.
     const g = (x: DrawioCell) => x.geometry;
-    if (g(e) && g(o) && (!near(g(e)!.x, g(o)!.x, 1e-3) || !near(g(e)!.y, g(o)!.y, 0.5) || !near(g(e)!.offset[0], g(o)!.offset[0], 0.5) || !near(g(e)!.offset[1], g(o)!.offset[1], 0.5))) {
+    if (g(e) && g(o) && (((e.value || o.value) && !near(g(e)!.x, g(o)!.x, 1e-3)) || !near(g(e)!.y, g(o)!.y, 0.5) || !near(g(e)!.offset[0], g(o)!.offset[0], 0.5) || !near(g(e)!.offset[1], g(o)!.offset[1], 0.5))) {
       say('label', id, 'the link label moved in drawio; the import does not read a label place, the label fraction of the layout file stays');
     }
     if (reconnected) return;
@@ -456,7 +459,8 @@ export function compareRenders(c: CompareInput) {
     }
   }
 
-  /** A cell that the import does not read (a decoration, the legend, a bus line): its place must not change. */
+  /** A cell that the import does not read (a decoration, the legend, a bus): its place must not change. draw.io changes the parent
+   * of an edge on its own, so that is not an edit. */
   function raw(id: string, e: DrawioCell, o: DrawioCell, r: DrawioCell) {
     const sameGeo = (a: DrawioCell, b: DrawioCell, t: number) => {
       const x = a.geometry, y = b.geometry;
@@ -464,7 +468,7 @@ export function compareRenders(c: CompareInput) {
       const pts = (p: Point[], q: Point[]) => p.length === q.length && p.every((v, i) => near(v[0], q[i]![0], t) && near(v[1], q[i]![1], t));
       const pt = (p?: Point, q?: Point) => (!p && !q) || (!!p && !!q && near(p[0], q[0], t) && near(p[1], q[1], t));
       return near(x.x, y.x, t) && near(x.y, y.y, t) && near(x.w, y.w, t) && near(x.h, y.h, t) && pt(x.offset, y.offset) && pts(x.points, y.points)
-        && pt(x.sourcePoint, y.sourcePoint) && pt(x.targetPoint, y.targetPoint) && a.parent === b.parent && a.source === b.source && a.target === b.target;
+        && pt(x.sourcePoint, y.sourcePoint) && pt(x.targetPoint, y.targetPoint) && (a.edge || a.parent === b.parent) && a.source === b.source && a.target === b.target;
     };
     if (sameGeo(o, e, 0.5) || sameGeo(r, e, PX)) return;
     say('moved', id, `the ${e.edge ? 'line' : 'cell'} moved in drawio; the import does not read it, code places it`);

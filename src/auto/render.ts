@@ -482,7 +482,8 @@ export function renderAutoDrawio(d: Drawing, theme: AutoTheme='auto', source?: B
   const busText = new Map(d.items.filter(b => b.mesh).map(b => [b.id,
     [b.title.text, ...b.mesh!.map(([id, from, to]) => `${bound.linkId(id)}: ${from} – ${to}`)].join('\n')]));
 
-  const paths = storedLines(d, ix.pins), { order, parents } = drawioTree(d, paths, w => w.label && labelArea(w)), ends = frameEnds(d.items);
+  const paths = storedLines(d, ix.pins), ends = frameEnds(d.items);
+  const { order, parents } = drawioTree(d, d.links.map(w => ({ id: w.id, ends: [w.from, w.to].map(id => ix.pins.get(id)!.owner), lines: [paths.get(w.id)!], label: w.label && labelArea(w) })));
   /** The place of end `k` of a link, as fractions of the box of the cell that it attaches to: the port, or the owner of a dot. */
   const endPlace = (w: Wire, k: 0 | 1): Place => {
     const [pin, far] = (k ? [w.to, w.from] : [w.from, w.to]).map(id => ix.pins.get(id)!) as [Terminal, Terminal];

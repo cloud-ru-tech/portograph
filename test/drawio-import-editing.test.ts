@@ -110,6 +110,12 @@ describe('import-drawio reads a link in its frame and on its ports', () => {
     expect(route(result.layout)).toBe(route(s.canonical));
   });
 
+  it('gives no label report for a link without a label', async () => {
+    const s = await open(SHEET);
+    for (const id of ['bent', 'trunk']) s.edit.geometry(id).setAttribute('x', '-0.2');
+    expect((await s.read()).reports).toEqual([expect.stringMatching(/^label trunk:/)]);
+  });
+
   it('reads a link that drawio put in another cell by its place on the sheet', async () => {
     const s = await open(SHEET), points = s.edit.points('bent');
     s.edit.cell('bent').setAttribute('parent', 'pg:sheet');
@@ -150,5 +156,22 @@ describe('import-drawio and a resized frame with ports', () => {
     g.setAttribute('height', String(s.edit.box('rack').h + 6));
     expect(s.edit.box('pg:port:rack.feed#1').y).not.toBe(before.y);
     expect((await s.read()).reports).toEqual([expect.stringMatching(/^frame rack: the bottom edge snapped back/)]);
+  });
+});
+
+describe('import-drawio and a moved legend or bus', () => {
+  it('gives one report for a bus that a person drops outside its frame', async () => {
+    const s = await open(SHEET), b = s.edit.box('mesh');
+    // draw.io puts the bus in the cell under the pointer, and its taps in the frame that then holds both of their ends.
+    s.edit.cell('mesh').setAttribute('parent', 'pg:sheet');
+    s.edit.move('mesh', b.x - s.edit.box('mesh').x, b.y + 30 - s.edit.box('mesh').y);
+    for (const id of s.edit.ids()) if (id.startsWith('pg:bus:mesh:tap:')) s.edit.cell(id).setAttribute('parent', 'pg:sheet');
+    expect((await s.read()).reports).toEqual([expect.stringMatching(/^moved mesh:/)]);
+  });
+
+  it.each(['pg:legend', 'mesh'])('gives one report for %s', async id => {
+    const s = await open(SHEET);
+    s.edit.move(id, 12, 25);
+    expect(await s.read()).toEqual({ layout: s.canonical, reports: [`moved ${id}: the cell moved in drawio; the import does not read it, code places it`], errors: [] });
   });
 });

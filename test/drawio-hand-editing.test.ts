@@ -14,7 +14,7 @@ import { edgeText } from '../src/render/port-text.js';
 import { measureText } from '../src/text/index.js';
 import { iconStencilXml } from '../scripts/gen-icon-stencils.mjs';
 import { Edit } from './drawio-editor.js';
-import { drawioCells, elements, ofKind, read, vertices, type Cell } from './drawio-export-cells.js';
+import { drawioCells, elements, ofKind, read, vertices } from './drawio-export-cells.js';
 
 const FORMS = 'test/fixtures/drawio-import/form-1', GROUP_PORTS = 'test/fixtures/group-ports/import-keeps-frame-slots';
 async function sheet(source: string, input = parseInput(readFileSync(`${source}.yaml`, 'utf8')), layout = readFileSync(`${source}.layout.yaml`, 'utf8')) {
@@ -26,18 +26,13 @@ async function sheet(source: string, input = parseInput(readFileSync(`${source}.
   return { input, geometry, scene: makeScene(input, geometry, routes), xml, edit: new Edit(xml), cell: (id: string) => cells.get(id)!, cells: [...cells.values()] };
 }
 const at = (s: string) => JSON.parse(s) as [number, number, number][];
-/** The place of an end of an edge, on the sheet. */
-const end = (edit: Edit, c: Cell, which: 'exit' | 'entry'): [number, number] => {
-  const b = edit.box(edit.cell(c.id).getAttribute(which === 'exit' ? 'source' : 'target')!);
-  return [b.x + Number(c.style[`${which}X`]) * b.w, b.y + Number(c.style[`${which}Y`]) * b.h];
-};
 
 describe('the links of a hand layout in draw.io', () => {
   it('belong to the nearest frame that holds both ends, and keep their line', async () => {
     const { edit, cell, scene } = await sheet(`${FORMS}/every-route`);
     expect(['bent', 'near', 'far', 'up', 'diag', 'trunk'].map(id => cell(id).parent)).toEqual(['rack', 'rack', 'rack', 'west', 'west', 'pg:sheet']);
     for (const link of scene.links) {
-      const line = [end(edit, cell(link.id), 'exit'), ...edit.points(link.id), end(edit, cell(link.id), 'entry')];
+      const line = [edit.end(link.id, 'exit'), ...edit.points(link.id), edit.end(link.id, 'entry')];
       expect(line).toHaveLength(link.visible.length);
       line.forEach(([x, y], i) => {
         expect(x).toBeCloseTo(link.visible[i]![0] + scene.offset[0], 6);
@@ -59,13 +54,13 @@ describe('the links of a hand layout in draw.io', () => {
   });
 
   it('attach to the port, paint their own dot at any other end of a node, and have tags', async () => {
-    const { cell, cells, edit } = await sheet(`${FORMS}/every-route`);
+    const { cell, edit } = await sheet(`${FORMS}/every-route`);
     expect(edit.cell('bent').getAttribute('source')).toBe('pg:port:sw.p1#1');
     expect(cell('bent').style).toMatchObject({ startArrow: 'none', endArrow: 'oval', endFill: '1', endSize: '10', exitX: '0', exitY: '0.5' });
     expect(cell('bent').attributes.tags).toBe('poe');
     expect(cell('near').attributes.tags).toBe('default');
     expect(cell('gw').attributes.tags).toBe('router');
-    expect(cells.filter(c => /^pg:dot:(?!mesh)/.test(c.id))).toEqual([]);
+    expect(edit.ids().filter(id => id.startsWith('pg:dot:'))).toEqual([]);
   });
 
   it('hold a straight label themselves, and a turned one in a cell', async () => {
@@ -156,5 +151,42 @@ describe('the nodes and frames of a hand layout in draw.io', () => {
     const bare = parseTopology('portograph: 3\nnodes: {a: {}, b: {}}\nlinks: [[a, b]]\n');
     const { cell } = await sheet('', bare, 'layout: 1\nnodes: {a: 1 1, b: 1 3}\nlinks: {a~b: E W}\n');
     expect([cell('a').parent, cell('b').parent, cell('a~b').parent]).toEqual(['pg:sheet', 'pg:sheet', 'pg:sheet']);
+  });
+});
+
+describe('a bus and the legend of a hand layout in draw.io', () => {
+  it('make a bus one cell in the frame of its nodes, with the taps on it', async () => {
+    const { cell, edit, scene } = await sheet(`${FORMS}/every-route`), bus = scene.buses[0]!;
+    const wrapper = edit.cell('mesh').parentNode as Element;
+    expect(wrapper.getAttribute('label')).toBe(bus.text);
+    expect(['pg-kind', 'links'].map(k => wrapper.getAttribute(k))).toEqual(['bus', bus.links.join(' ')]);
+    expect(edit.cell('mesh').getAttribute('parent')).toBe('east');
+    // Nodes can stand inside the box of a bent trunk, so only the trunk and the caption take a click.
+    expect(edit.cell('mesh').getAttribute('style')).toMatch(/fillColor=none;strokeColor=none;pointerEvents=0;dropTarget=0;collapsible=0;points=\[\];/);
+    expect(cell('pg:bus:mesh:trunk:0')).toMatchObject({ parent: 'mesh', style: { shape: 'line', part: '1', movable: '0' } });
+    for (const tap of bus.taps) {
+      const c = cell(`pg:bus:mesh:tap:${tap.node}`);
+      expect(c).toMatchObject({ parent: 'east', style: tap.port ? { startArrow: 'none' } : { startArrow: 'oval', startSize: '10' } });
+    }
+  });
+
+  it('keep the trunk, the caption and the taps together when a person moves the bus', async () => {
+    const { edit, scene } = await sheet(`${FORMS}/every-route`), ends = scene.buses[0]!.taps.map(t => `pg:bus:mesh:tap:${t.node}`);
+    const before = ends.map(id => edit.end(id, 'entry')), trunk = edit.box('pg:bus:mesh:trunk:0');
+    edit.move('mesh', 0, 25);
+    expect(edit.box('pg:bus:mesh:trunk:0')).toEqual({ ...trunk, y: trunk.y + 25 });
+    ends.forEach((id, i) => { expect(edit.end(id, 'entry')).toEqual([before[i]![0], before[i]![1] + 25]); });
+  });
+
+  it('make the legend one object, with a row for each symbol', async () => {
+    const { cell, edit, scene, cells } = await sheet(`${FORMS}/every-class`);
+    expect(cell('pg:legend')).toMatchObject({ parent: 'pg:sheet', style: { fillColor: 'none', dropTarget: '0', collapsible: '0', recursiveResize: '0' } });
+    for (const entry of scene.legend!.entries) {
+      const row = `pg:legend:${entry.key}:label`, swatch = `pg:legend:${entry.key}:swatch`;
+      expect(cell(row)).toMatchObject({ parent: 'pg:legend', label: entry.label, style: { part: '1' } });
+      expect(cell(swatch)).toMatchObject({ parent: row, style: { part: '1' } });
+      expect([edit.box(row).x, edit.box(row).y]).toEqual([entry.x, entry.y]);
+    }
+    expect(cells.filter(c => c.style.image)).toEqual([]);
   });
 });

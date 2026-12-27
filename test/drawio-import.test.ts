@@ -1090,8 +1090,11 @@ describe('review 14: the final comparison reports each edit that the layout file
   it('a moved bus tap end and two swapped legend boxes are reports', async () => {
     const input = parseInput(readFileSync('testset/ntp/input.yaml', 'utf8'));
     const edit = new Edit(await exportDrawio(input, readFileSync('layouts/ntp/opus-3.layout.yaml', 'utf8')));
-    const target = Array.from(edit.geometry('pg:bus:sync:tap:loc1ntp001').getElementsByTagName('mxPoint')).find(p => p.getAttribute('as') === 'targetPoint')!;
-    target.setAttribute('x', String(Number(target.getAttribute('x')) + 150));
+    // A tap end that a person takes off the bus hangs in the air.
+    const target = edit.doc.createElement('mxPoint');
+    target.setAttribute('x', '150'); target.setAttribute('y', '150'); target.setAttribute('as', 'targetPoint');
+    edit.geometry('pg:bus:sync:tap:loc1ntp001').appendChild(target);
+    edit.cell('pg:bus:sync:tap:loc1ntp001').removeAttribute('target');
     const result = await importDrawio(input, edit.text());
     expect(names(result, 'pg:bus:sync:tap:loc1ntp001')).toBe(true);
 
