@@ -37,6 +37,7 @@ function grow(edit: Edit, id: string, side: 'N' | 'E' | 'S' | 'W', by: number) {
   if (side === 'W') add('x', -by);
   if (side === 'N') add('y', -by);
 }
+const SIDES = ['N', 'E', 'S', 'W'] as const;
 const centre = (b: { x: number; y: number; w: number; h: number }) => [b.x + b.w / 2, b.y + b.h / 2] as const;
 
 describe('a port that a person drags in a frame of another size', () => {
@@ -90,6 +91,14 @@ describe('a side whose ports a person did not touch', () => {
     expect(portLine(taken.layout, 'rack')).toBe('E jack - - - jack#2 spare W align feed');
   });
 
+  it('keeps the list of a node that a person made smaller, also when its ports then cross', async () => {
+    const edit = new Edit(inflated(`${FILES}/ports-cross-on-smaller-node.drawio`)), x = (port: string) => centre(edit.box(`pg:port:a.${port}#1`))[0];
+    expect(x('v')).toBeGreaterThan(x('w'));
+    const { layout, reports } = await saved('ports-cross-on-smaller-node');
+    expect(portLine(layout, 'a')).toBe('N u v w x');
+    expect(reports.filter(r => r.startsWith('port '))).toEqual([]);
+  });
+
   it('does not change the side of a port that a person made wider than its node', async () => {
     const { layout, reports } = await saved('port-wider-than-its-node', 'pin-off-its-port');
     expect(portLine(layout, 'a')).toBe('E p p#2');
@@ -104,6 +113,64 @@ describe('a side whose ports a person did not touch', () => {
 });
 
 describe('a port that comes to a side with gaps', () => {
+  // The gaps of the taller frame are 144, 245, 297 and 319 px from its top.
+  it.each([
+    ['port-comes-into-the-third-gap', 'E jack - - tap - jack#2 spare W align feed', 0], ['port-comes-beside-the-third-gap', 'E jack - - tap - jack#2 spare W align feed', 0],
+    ['port-comes-beside-the-second-gap', 'E jack - tap - - jack#2 spare W align feed', 0], ['port-comes-to-two-gaps-at-one-place', 'E jack - - jack#2 tap - spare W align feed', 1],
+  ])('takes the nearest gap in %s', async (name, list, frames) => {
+    const { layout, reports, errors } = await saved(name, 'port-comes-to-gaps');
+    expect(portLine(layout, 'rack')).toBe(list);
+    expect(reports).toEqual(Array.from({ length: frames }, () => expect.stringMatching(/^frame rack: the bottom edge/)));
+    expect(errors).toEqual([]);
+  });
+
+  // The place of each gap is measured: the same sheet with a port in each gap has that port there.
+  const lists = ['p - - - q r', 'p - q - - r', 'p - - - - q - r'];
+  it.each((['group', 'node'] as const).flatMap(kind => SIDES.flatMap(side => lists.map(list => [kind, side, list] as const))))('on a %s, %s %s, one or two ports take the gaps that are the nearest on the drawing', async (kind, side, list) => {
+    const vertical = side === 'E' || side === 'W', opposite = ({ N: 'S', S: 'N', E: 'W', W: 'E' } as const)[side], names = 'abcdef'.split('');
+    const sheet = (ports: string[], line: string) => open(kind === 'group'
+      ? `portograph: 3\ngroups: {box: {ports: [${ports.join(', ')}]}}\nnodes: {m: {group: box}}\nlinks: []\n`
+      : `portograph: 3\ngroups: {out: {}}\nnodes: {box: {group: out, ports: [${ports.join(', ')}]}}\nlinks: []\n`,
+    `layout: 1\nnodes: {${kind === 'group' ? 'm' : 'box'}: 1-6 1-6 fill}\n${kind === 'group' && side === 'N' ? 'groups: {box: bottom left}\n' : ''}ports: {box: ${side} ${line} ${opposite} s t}\nlinks: {}\n`);
+    let gap = 0;
+    const filled = list.split(' ').map(x => x === '-' ? names[gap++]! : x), used = names.slice(0, gap), own = ['p', 'q', 'r', 's', 't'];
+    for (const by of [0, 70, -12]) {
+      const ruler = await sheet([...own, ...used], filled.join(' '));
+      grow(ruler.edit, 'box', vertical ? 'S' : 'E', by);
+      const along = (edit: Edit, port: string) => centre(edit.box(`pg:port:box.${port}#1`))[vertical ? 1 : 0];
+      const place = new Map(filled.map(port => [port, along(ruler.edit, port)]));
+      const ordered = filled.every((port, i) => !i || place.get(filled[i - 1]!)! < place.get(port)!);
+      expect(ordered).toBe(true);
+      const from = place.get('p')!, to = place.get('q')!, between = filled.slice(1, filled.indexOf('q'));
+      for (const drops of [[0.2], [0.45], [0.7], [0.9], [0.3, 0.4], [0.75, 0.9]]) {
+        const { edit, read } = await sheet(own, list);
+        grow(edit, 'box', vertical ? 'S' : 'E', by);
+        const at = drops.map(part => Math.round(from + part * (to - from)));
+        at.forEach((v, i) => { const id = `pg:port:box.${'st'[i]}#1`, line = centre(edit.box('pg:port:box.p#1')); edit.centreAt(id, vertical ? line[0] : v, vertical ? v : line[1]); });
+        // Each choice of different gaps in the drawn order; the nearest one has the smallest sum of distances.
+        const choices = at.length === 1 ? between.map(a => [a]) : between.flatMap((a, i) => between.slice(i + 1).map(b => [a, b]));
+        const far = (choice: string[]) => choice.reduce((sum, port, i) => sum + Math.abs(place.get(port)! - at[i]!), 0);
+        const best = choices.sort((a, b) => far(a) - far(b))[0];
+        const expected = best ? filled.map(port => best.includes(port) ? 'st'[best.indexOf(port)]! : used.includes(port) ? '-' : port).join(' ')
+          : filled.flatMap(port => port === 'q' ? ['s', 't', 'q'] : used.includes(port) ? between.includes(port) ? [] : ['-'] : [port]).join(' ');
+        const { layout } = await read(), rest = at.length === 1 ? ` ${opposite} t` : '';
+        const [first, second] = SIDES.indexOf(side) < SIDES.indexOf(opposite) || !rest ? [`${side} ${expected}`, rest] : [rest.trim(), ` ${side} ${expected}`];
+        expect(portLine(layout, 'box'), `${by} ${drops.join()}`).toBe(first + second);
+      }
+    }
+  });
+
+  it('counts a deleted port at its place on the side of another size', async () => {
+    const s = await open('portograph: 3\ngroups: {out: {}}\nnodes: {box: {group: out, ports: [p, q, r]}}\nlinks: []\n', 'layout: 1\nnodes: {box: 1-3 1-2 fill}\nports: {box: E p q r}\nlinks: {}\n');
+    const x = centre(s.edit.box('pg:port:box.p#1'))[0], r = centre(s.edit.box('pg:port:box.r#1'))[1];
+    grow(s.edit, 'box', 'S', 200);
+    const cell = s.edit.cell('pg:port:box.r#1').parentNode!;
+    cell.parentNode!.removeChild(cell);
+    // Below the exported place of r, and above the place that r has now.
+    s.edit.centreAt('pg:port:box.p#1', x, r + 100);
+    expect(portLine((await s.read()).layout, 'box')).toBe('E q p r');
+  });
+
   // `s` comes from the side W to a place between two of the ports of E.
   it.each([
     ['node', 'p - q r', 'p', 'q', 'p s q r'], ['node', 'p - - - q r', 'p', 'q', 'p - s - q r'], ['node', 'p - q r', 'q', 'r', 'p - q s r'],
@@ -146,7 +213,7 @@ describe('the limit of a slot', () => {
   });
 });
 
-const SIDES = ['N', 'E', 'S', 'W'] as const, across = { N: [0, -1], E: [1, 0], S: [0, 1], W: [-1, 0] } as const;
+const across = { N: [0, -1], E: [1, 0], S: [0, 1], W: [-1, 0] } as const;
 /** The centres of the ports of one side in their order on the drawing. */
 const drawn = (edit: Edit, side: typeof SIDES[number], ports: string[]) => [...ports].sort((a, b) => centre(edit.box(`pg:port:${a}`))[side === 'N' || side === 'S' ? 0 : 1] - centre(edit.box(`pg:port:${b}`))[side === 'N' || side === 'S' ? 0 : 1]);
 
@@ -295,11 +362,15 @@ describe('the end of a link on a port', () => {
     expect(layout).toBe(stringifyLayout(checkLayoutText(input, text(`${FORMS}/every-route.layout.yaml`)).resolved!));
   });
 
-  it('compares the channels of a dragged line without the part that a wider port covers', async () => {
+  it('compares the channels of a line without the part that a wider port covers', async () => {
     const plain = await open(text(`${FORMS}/every-route.yaml`), text(`${FORMS}/every-route.layout.yaml`)), wide = await open(text(`${FORMS}/every-route.yaml`), text(`${FORMS}/every-route.layout.yaml`));
     const g = wide.edit.geometry('pg:port:sw.p2#1');
     g.setAttribute('width', String(Number(g.getAttribute('width')) + 38));
-    for (const s of [plain, wide]) s.edit.waypoints('trunk', s.edit.points('trunk').map(([x, y]) => [x + 2, y]));
+    // The square style asks for the comparison of the lines. The line of the trunk is straight, and stays so.
+    for (const s of [plain, wide]) {
+      expect(s.edit.cell('trunk').getAttribute('style')).toContain('edgeStyle=none');
+      s.edit.style('trunk', { edgeStyle: 'orthogonalEdgeStyle' });
+    }
     const a = await plain.read(), b = await wide.read();
     expect(a.reports).toEqual([]);
     expect(b).toEqual(a);
