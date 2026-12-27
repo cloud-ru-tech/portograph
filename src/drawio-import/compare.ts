@@ -27,7 +27,7 @@ const BOUND_KINDS: ReadonlySet<string> = new Set(['node', 'port', 'group', 'link
 /** The keys of a wrapper that are not data: the cell id and its text. */
 const CELL_TEXT: ReadonlySet<string> = new Set(['id', 'label']);
 /** The root keys that the import reads itself: the carried layout and the export options. */
-const ROOT_CARRIED: ReadonlySet<string> = new Set([...CELL_TEXT, 'pg-layout', 'pg-legend', 'pg-node-whitespace']);
+const ROOT_CARRIED: ReadonlySet<string> = new Set([...CELL_TEXT, 'pg-layout', 'pg-legend', 'pg-node-whitespace', 'pg-form']);
 
 /** Pixel tolerance for sizes and for the places of cells that the import does not read. */
 const PX = 1;

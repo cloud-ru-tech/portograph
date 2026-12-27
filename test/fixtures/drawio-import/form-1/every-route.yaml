@@ -1,0 +1,24 @@
+portograph: 3
+title: Every route
+groups:
+  west: {label: West hall}
+  rack: {label: Rack, parent: west}
+  east: {label: East hall}
+nodes:
+  gw: {group: west, label: Gateway, class: router, icon: router, description: edge node}
+  sw: {group: rack, label: Switch, class: switch, icon: switch, ports: [p1, p2, p3]}
+  srv: {group: rack, label: Server, icon: server}
+  ap: {group: rack, label: Access point}
+  x1: {group: east, label: Host one, ports: [eth0]}
+  x2: {group: east, label: Host two}
+  x3: {group: east, label: Host three}
+links:
+  - {from: sw.p1, to: srv, id: bent, class: poe}
+  - {from: sw.p2, to: x1.eth0, id: trunk, label: 10G}
+  - {from: gw, to: sw.p3, id: up}
+  - {from: gw, to: srv, id: diag, label: slanted}
+  - {from: srv, to: ap, id: near}
+  - {from: srv, to: ap, id: far}
+  - {from: x1, to: x2, id: s12, class: sync}
+  - {from: x1, to: x3, id: s13, class: sync}
+  - {from: x2, to: x3, id: s23, class: sync}

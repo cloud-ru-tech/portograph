@@ -18,7 +18,8 @@ import type { LayoutCheck } from '../layout-file/check.js';
 import { stringifyLayout, cellText } from '../layout-file/serialize.js';
 import { routeLayout } from '../route/index.js';
 import type { RouteOptions, RouteResult } from '../route/types.js';
-import { renderDrawio } from '../render/drawio.js';
+import { HAND_FORM, renderDrawio } from '../render/drawio.js';
+import { renderFormOne } from './form-one.js';
 import { computeGeometry } from '../geometry/geometry.js';
 import type { Geometry } from '../geometry/types.js';
 import type { AttachEnd, Channel, LayoutIssue, ResolvedLayout, Side, TitleAnchor } from '../layout-file/types.js';
@@ -68,6 +69,10 @@ export async function importDrawio(authored: InputDocument, drawio: string, opti
   const root = edited.get('pg:root')?.attrs;
   const carried = root?.['pg-layout'];
   if (carried === undefined) throw new Error('the drawio file has no portograf layout on its root cell; export it with "portograph render <input.yaml> --layout <layout.yaml> -o <sheet>.drawio", and edit that file');
+  // The file is compared with an export in its own form, so the comparison never sees two forms.
+  const form = root?.['pg-form'];
+  if (form !== undefined && form !== HAND_FORM) throw new Error(`the drawio file has the form ${JSON.stringify(form)}, which this version does not know; import it with the version that exported it, or a later one`);
+  const write = form === undefined ? renderFormOne : renderDrawio;
   // Before measured line breaks, only draw.io wrapped names. Use the same
   // sizing for both routes and all edit inference without changing the source.
   const legacy = root?.['pg-node-whitespace'] === undefined;
@@ -88,7 +93,7 @@ export async function importDrawio(authored: InputDocument, drawio: string, opti
     // A changed route can fail, in particular after a step to auto. Compare
     // the remaining cells and return the router errors with the layout.
     const preview = route.errors.length > 0 && hasFramePorts;
-    const cells = readDrawio(renderDrawio(input, route.geometry, route.routes, { legend, preview }));
+    const cells = readDrawio(write(input, route.geometry, route.routes, { legend, preview }));
     if (legacy) {
       for (const { id } of original.nodes) cells.get(id)!.style.set('whiteSpace', 'wrap');
     }
