@@ -7,9 +7,14 @@ import { DOMParser } from '@xmldom/xmldom';
 import type { Element as XmlElement } from '@xmldom/xmldom';
 import { describe, expect, it } from 'vitest';
 import { autoLayout } from '../src/auto/index.js';
+import { labelArea } from '../src/auto/link-labels.js';
 import { renderAutoDrawio } from '../src/auto/render.js';
 import type { Body, Drawing, Point, Terminal, Wire } from '../src/auto/types.js';
+import { boxBounds } from '../src/geometry/rotated-box.js';
 import { parse } from '../src/input.js';
+import { textLines } from '../src/auto/name-box.js';
+import { edgeText } from '../src/render/port-text.js';
+import { hiddenLabelSheet } from './hidden-label-sheet.js';
 
 const p = (x: number, y: number): Point => ({ x, y });
 const title = (text: string) => ({ text, font: 12, weight: 700 as const, lineHeight: 15, w: 40, h: 15 });
@@ -89,6 +94,23 @@ describe('the parent of a link in draw.io', () => {
     expect(link(exported(d), 'tour').parent).toBe('pg-group~rack');
   });
 
+  it('is an ancestor when a frame that paints later would cover the label, turned or not', () => {
+    // The line stays inside `g`. Its label stands beside the run and reaches into `z`, which paints after `g`.
+    const { drawing } = hiddenLabelSheet(), wire = drawing.links[0]!;
+    expect(labelArea(wire)!.rotation).toBe(-90);
+    expect(link(exported(drawing), 'a->b').parent).toBe('pg-layer~diagram');
+    // The same place with a horizontal label.
+    const flat = structuredClone(drawing), box = flat.links[0]!;
+    delete box.labelSegment;
+    box.labelBox = { ...box.labelBox!, w: 26, h: 11 };
+    expect(link(exported(flat), 'a->b').parent).toBe('pg-layer~diagram');
+    // A label that stays in `g` keeps the link there.
+    for (const d of [structuredClone(drawing), structuredClone(flat)]) {
+      d.links[0]!.labelBox!.x = d.links[0]!.labelSegment === undefined ? 50 : 65;
+      expect(link(exported(d), 'a->b').parent).toBe('pg-group~g');
+    }
+  });
+
   it('gives a self-link to its node, so its bends follow the node', () => {
     const d = site(wire('loop', 'a.e', 'a.s', p(140, 130), p(170, 130), p(170, 190), p(100, 190), p(100, 160)));
     expect(link(exported(d), 'loop').parent).toBe('pg-node~a');
@@ -123,6 +145,30 @@ describe('the corners of a link in draw.io', () => {
     expect(link(exported(d), 'chord').style.rounded).toBe('0');
   });
 
+  it('keeps a right angle where a redundant point subdivides either leg just beside the corner', () => {
+    const [a, b, c, e] = square as [Point, Point, Point, Point];
+    for (const points of [[a, b, p(260, 130 + 1e-8), c, e], [a, p(260 - 1e-8, 130), b, c, e], [a, b, c, p(260 - 1e-8, 290), e], [a, b, p(260, 290 - 1e-8), c, e]])
+      for (const theme of ['auto', 'classic'] as const) {
+        const { points: stored } = link(cells(renderAutoDrawio(site(wire('w', 'a.e', 'b.e', ...points)), theme, undefined, { legend: false })), 'w');
+        expect(stored).toHaveLength(2);
+        for (const [i, [x, y]] of [[220, 70], [220, 230]].entries()) {
+          expect(stored[i]![0]).toBeCloseTo(x!, 6);
+          expect(stored[i]![1]).toBeCloseTo(y!, 6);
+        }
+      }
+  });
+
+  it('keeps the clearance between two corners of one link', () => {
+    // The step of 6 px: with a reach of 2 px the two curves would stand 2 px apart. The SVG leaves 4 px.
+    const step = site(wire('w', 'a.e', 'b.e', p(140, 130), p(260, 130), p(260, 136), p(280, 136), p(280, 290), p(140, 290)));
+    expect(link(exported(step), 'w').style.arcSize).toBe('2');
+    // A step of 5 px leaves no room for two corners, and a step of 40 px does not limit them.
+    for (const [height, rounded] of [[5, '0'], [40, '1']] as const) {
+      const d = site(wire('w', 'a.e', 'b.e', p(140, 130), p(260, 130), p(260, 130 + height), p(280, 130 + height), p(280, 290), p(140, 290)));
+      expect(link(exported(d), 'w').style.rounded).toBe(rounded);
+    }
+  });
+
   it('draws sharp corners in the classic theme', () => {
     const style = link(cells(renderAutoDrawio(site(wire('w', 'a.e', 'b.e', ...square)), 'classic', undefined, { legend: false })), 'w').style;
     expect([style.rounded, style.arcSize]).toEqual(['0', undefined]);
@@ -145,13 +191,34 @@ describe('the corners of a link in draw.io', () => {
     expect(Number(style.arcSize)).toBe(60);
   });
 
-  it('anchors the label on the stored line', () => {
-    const d = site({ ...wire('w', 'a.e', 'b.e', ...square), label: { text: '10G', font: 9, weight: 400, lineHeight: 11, w: 20, h: 11 }, labelBox: { x: 270, y: 204.5, w: 20, h: 11 } });
-    const cell = link(exported(d), 'w');
-    // The middle of the run at x = 260 is the middle of the line of 120 + 160 + 120 px; the label is 20 px to the right.
-    expect(Number(cell.geometry.getAttribute('x'))).toBeCloseTo(0, 9);
-    const offset = Array.from(cell.geometry.getElementsByTagName('mxPoint')).find(e => e.getAttribute('as') === 'offset')!;
-    expect([Number(offset.getAttribute('x')), Number(offset.getAttribute('y'))]).toEqual([20, 0]);
+  /** The point of draw.io for a relative position from -1 to 1 along the stored line. */
+  const along = (line: Point[], at: number): Point => {
+    const lengths = line.slice(1).map((q, i) => Math.hypot(q.x - line[i]!.x, q.y - line[i]!.y));
+    let left = (at / 2 + 0.5) * lengths.reduce((a, b) => a + b, 0);
+    for (const [i, length] of lengths.entries()) {
+      if (left <= length || i === lengths.length - 1) return p(line[i]!.x + (line[i + 1]!.x - line[i]!.x) * left / length, line[i]!.y + (line[i + 1]!.y - line[i]!.y) * left / length);
+      left -= length;
+    }
+    throw new Error('empty line');
+  };
+
+  it('anchors a label on the stored line, not on the curve of the SVG', () => {
+    // The angled bend makes the curve much shorter than the stored line, and the label stands away from the middle.
+    const line = [p(140, 130), p(260, 210), p(140, 290)], label = { text: '10G', font: 9, weight: 400 as const, lineHeight: 11, w: 20, h: 11 };
+    const flat = site({ ...wire('w', 'a.e', 'b.e', ...line), label, labelBox: { x: 165, y: 230, w: 20, h: 11 } });
+    const cell = link(exported(flat), 'w'), offset = Array.from(cell.geometry.getElementsByTagName('mxPoint')).find(e => e.getAttribute('as') === 'offset')!;
+    expect(cell.style.rounded).toBe('1');
+    const at = along(line, Number(cell.geometry.getAttribute('x')));
+    expect(at.x + Number(offset.getAttribute('x'))).toBeCloseTo(175, 6);
+    expect(at.y + Number(offset.getAttribute('y'))).toBeCloseTo(235.5, 6);
+
+    // A turned label is a cell of its own. It stands on the second run, at 0.7 of it. Its offset goes to its corner.
+    const chipBox = boxBounds({ x: 166, y: 260.5, w: 20, h: 11, rotation: -Math.atan2(80, 120) * 180 / Math.PI });
+    const turned = site({ ...wire('w', 'a.e', 'b.e', ...line), label, labelBox: chipBox, labelSegment: 1 });
+    const chip = exported(turned).get('pg-linkLabel~w')!, corner = chip.geometry.getElementsByTagName('mxPoint')[0]!;
+    const from = along(line, Number(chip.geometry.getAttribute('x')));
+    expect(from.x + Number(corner.getAttribute('x')) + 10).toBeCloseTo(176, 6);
+    expect(from.y + Number(corner.getAttribute('y')) + 5.5).toBeCloseTo(266, 6);
   });
 
   it('gives an end dot the colour of its port', () => {
@@ -165,9 +232,6 @@ describe('the corners of a link in draw.io', () => {
 });
 
 describe('the title of a frame in draw.io', () => {
-  /** The base spacing that draw.io adds to a text at the top and at the bottom of its cell. */
-  const base = { top: 5, bottom: 1 };
-
   it('is the label of the frame, also when a link crosses it', () => {
     const doc = parse(readFileSync('goldens/synthetic/a-group-title-yields-with-a-halo.yaml', 'utf8'));
     const drawing = autoLayout(doc).recommended.drawing, all = exported(drawing);
@@ -188,8 +252,19 @@ describe('the title of a frame in draw.io', () => {
     const bottom = exported(d).get('pg-group~rack')!.style;
     expect(bottom).toMatchObject({ align: 'center', verticalAlign: 'bottom' });
     expect(bottom.spacingTop).toBeUndefined();
-    expect(Number(bottom.spacingBottom) + base.bottom).toBeLessThan(12);
-    expect(Number(top.spacingTop) + base.top).toBeLessThan(12);
+  });
+
+  it('has its baseline where the SVG has it, at the top and at the bottom of the frame', () => {
+    // Measured in the editor of draw.io 33.0.9: 5 px of base spacing at the top and 1 px at the bottom, 2 px under the last baseline.
+    expect([edgeText.top, edgeText.rise(12), edgeText.bottom, edgeText.drop]).toEqual([5, 11, 1, 2]);
+    for (const y of [6, 279]) {
+      const d = site(), rack = d.items.find(b => b.id === 'rack')!;
+      rack.titleBox.y = rack.y + y;
+      const style = exported(d).get('pg-group~rack')!.style, [baseline] = textLines(rack.title, y + 7.5, false).baselines;
+      const painted = y === 6 ? Number(style.spacingTop) + 5 + 11 : rack.h - Number(style.spacingBottom) - 1 - 2;
+      // The file holds whole px.
+      expect(Math.abs(painted - baseline!)).toBeLessThanOrEqual(0.5);
+    }
   });
 
   it('keeps its distance to the nearer corner when it stands off the centre', () => {

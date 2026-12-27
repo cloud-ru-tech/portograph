@@ -1,8 +1,7 @@
 import { svgPort, SVG_BINDING_SCHEMA } from '../render/svg-port.js';
 import { frameEnds, laneCounts, onFrame } from '../attachment.js';
 import { labelArea, validLabelRun } from './link-labels.js';
-import { bends } from './routing/labels.js';
-import { endPoint, isDot, isOuterEnd, knownOuterEnds, nameOutline, onLinkSide, outerEndFaults, takesOuterEnd, turnedLabel, visiblePath, visibleTerminal } from './terminal.js';
+import { endPoint, isDot, isOuterEnd, knownOuterEnds, nameOutline, onLinkSide, outerEndFaults, takesOuterEnd, turnedLabel, visiblePath, visibleTerminal, withoutMidpoints } from './terminal.js';
 import {ciscoBadge} from './cisco.js';
 import {bodyPath,pinPath,wirePath,svgAppearance,cellAppearance,type SvgAppearance} from './appearance.js';
 /**
@@ -10,7 +9,7 @@ import {bodyPath,pinPath,wirePath,svgAppearance,cellAppearance,type SvgAppearanc
  * positions. SVG and PNG draw clearance-checked bends. draw.io gets the corners
  * and rounds them with the same clearance.
  */
-import { namePlace, portSpacing, portTextStyle } from '../render/port-text.js';
+import { edgeText, namePlace, portSpacing, portTextStyle } from '../render/port-text.js';
 import { checkRasterSize } from '../render/raster.js';
 import { svgBackground } from '../render/svg-background.js';
 import { Resvg } from '@resvg/resvg-js';
@@ -417,10 +416,6 @@ function titleHold(b: Body, box: Rect): 0 | 0.5 | 1 {
 }
 /** The margin in px of a centred frame title at each side: the room that the layout keeps at the ends of its ledge. */
 const titleMargin = 6;
-/** Where draw.io 33 puts a baseline, measured in the editor: the first one of a text at the top of a cell is
- * `5 + font - 1` px below the top, and the last one of a text at the bottom is `1 + 2` px above the bottom. The 5 and
- * the 1 are its base spacing. */
-const drawioText = { top: 5, bottom: 1, rise: (font: number) => font - 1, drop: 2 };
 
 /**
  * The spacing of a frame title, which is the label of the frame. It hangs on the top or the bottom of the frame and on
@@ -431,8 +426,8 @@ function frameTitlePlace(b: Body): Record<string, string | number> {
   const { box } = content(b), c = center(box), { baselines } = textLines(b.title, c.y, false);
   const half = measureText(b.title.text, { fontSize: b.title.font, weight: b.title.weight }).width / 2, off = c.x - b.x - b.w / 2;
   const vertical: Record<string, string | number> = c.y > b.y + b.h / 2
-    ? { verticalAlign: 'bottom', spacing: 0, spacingBottom: Math.round(b.y + b.h - baselines.at(-1)! - drawioText.bottom - drawioText.drop) }
-    : { verticalAlign: 'top', spacing: 0, spacingTop: Math.round(baselines[0]! - b.y - drawioText.top - drawioText.rise(b.title.font)) };
+    ? { verticalAlign: 'bottom', spacing: 0, spacingBottom: Math.round(b.y + b.h - baselines.at(-1)! - edgeText.bottom - edgeText.drop) }
+    : { verticalAlign: 'top', spacing: 0, spacingTop: Math.round(baselines[0]! - b.y - edgeText.top - edgeText.rise(b.title.font)) };
   switch (titleHold(b, box)) {
     case 0: return { align: 'left', ...vertical, spacingLeft: Math.round(c.x - half - b.x) };
     case 1: return { align: 'right', ...vertical, spacingRight: Math.round(b.x + b.w - c.x - half) };
@@ -440,16 +435,17 @@ function frameTitlePlace(b: Body): Record<string, string | number> {
   }
 }
 
-/** The line that a link stores in draw.io: its drawn path with the true corners only. */
-function cornersOf(path: Point[]): Point[] {
-  return [path[0]!, ...bends(path), path.at(-1)!];
-}
-
 /** Position along a box side as a 0..1 fraction; float noise at the ends is removed. */
 function fraction(value: number, start: number, size: number): number {
   if (!size) return 0.5;
   const f = (value - start) / size;
   return Math.abs(f) < 1e-9 ? 0 : Math.abs(f - 1) < 1e-9 ? 1 : f;
+}
+
+/** The line that each link stores in draw.io, by id: its drawn path with its true corners only. A corner is a change of
+ * direction (`withoutMidpoints`), however short its runs are, so a redundant point beside a corner does not remove it. */
+function storedLines(d: Drawing, pins: ReadonlyMap<string, Terminal>): Map<string, Point[]> {
+  return new Map(d.links.map(w => [w.id, visiblePath(withoutMidpoints(w.points), pins.get(w.from)!, pins.get(w.to)!, w)]));
 }
 
 /**
@@ -518,7 +514,8 @@ export function renderAutoDrawio(d: Drawing, theme: AutoTheme='auto', source?: B
   const busText = new Map(d.items.filter(b => b.mesh).map(b => [b.id,
     [b.title.text, ...b.mesh!.map(([id, from, to]) => `${bound.linkId(id)}: ${from} – ${to}`)].join('\n')]));
 
-  for (const b of drawioOrder(d)) {
+  const order = drawioOrder(d);
+  for (const b of order) {
     const group = b.kind === 'group';
     if (b.mesh) {
       const parent = claim(itemCell(b)), tip = withTooltip({}, busText.get(b.id));
@@ -627,8 +624,7 @@ export function renderAutoDrawio(d: Drawing, theme: AutoTheme='auto', source?: B
     ? { cell: itemCell(ix.items.get(t.owner)!), box: ix.items.get(t.owner)! as Rect, dot: Math.min(t.w, t.h), caption: t.label?.text }
     : { cell: portCell.get(t.id)!, box: t as Rect, dot: undefined, caption: undefined };
   const curves = palette.classic ? undefined : smoothCables(d), ends = frameEnds(d.items);
-  const paths = new Map([...drawnPaths(d)].map(([id, path]) => [id, cornersOf(path)]));
-  const parents = linkParents(d, paths), cornerSize = drawioCorners(d);
+  const paths = storedLines(d, ix.pins), parents = linkParents(d, paths, order), cornerSize = drawioCorners(d);
   for (const w of [...d.links].sort((a, b) => Number(a.primary) - Number(b.primary))) {
     const ink = palette.cable(w), dash = ink.dash === undefined ? undefined : dashList(ink.dash);
     const fromPin = ix.pins.get(w.from)!, toPin = ix.pins.get(w.to)!;

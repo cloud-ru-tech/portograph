@@ -115,7 +115,7 @@ function sameHalos(a: Drawing['items'], b: Drawing['items']) {
 }
 
 /** The painted halo of a haloed title, in px: its box grown by the widest cable stroke, as
- * the exports paint it; `undefined` for a title without a halo. */
+ * SVG and PNG paint it; `undefined` for a title without a halo. */
 export function haloArea(b: Body): Box | undefined {
   if (!b.titleHalo) return;
   const r = cableWidth(true);
@@ -124,7 +124,7 @@ export function haloArea(b: Body): Box | undefined {
 
 /** The painted text of `d` that a cable stroke must not newly meet, in px: every link label
  * chip (`labelArea`, turned with its run), every title box of a body, the sheet title, and
- * the halo of a haloed title (its box grown by the widest cable stroke, as the exports
+ * the halo of a haloed title (its box grown by the widest cable stroke, as SVG and PNG
  * paint it). */
 export function textRegions(d: Drawing): Box[] {
   const regions: Box[] = [];

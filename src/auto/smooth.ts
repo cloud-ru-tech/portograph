@@ -268,7 +268,7 @@ const tie = 1e-6;
  * It gives the `arcSize` in even px, or 0 for sharp corners.
  *
  * A size counts only when every corner of the link keeps the clearance that `smoothCables` keeps, also a corner that
- * the SVG draws sharp. Of those sizes and 0 the one nearest to the smoothed path wins, the smaller size on a tie.
+ * the SVG draws sharp, and when two corners of the link keep it from each other. Of those sizes and 0 the one nearest to the smoothed path wins, the smaller size on a tie.
  * The swept corners of a link are obstacles for the links after it, as in `smoothCables`.
  */
 export function drawioCorners(d: Drawing) {
@@ -281,7 +281,7 @@ export function drawioCorners(d: Drawing) {
       const swept=turns.map((turn,i)=>turn.slice(1).map((q,k)=>barrier([corners[i+1]!,turn[k]!,q])));
       const free=swept.every((regions,i)=>{
         const bounds=barrier([turns[i]![0]!,corners[i+1]!,turns[i]!.at(-1)!]);
-        const local=[...own.filter((_,k)=>k!==i && k!==i+1),...others].filter(o=>nearby(bounds,o));
+        const local=[...own.filter((_,k)=>k!==i && k!==i+1),...swept.slice(0,i).flat(),...others].filter(o=>nearby(bounds,o));
         return regions.every(r=>clear(r,local));
       });
       if (!free) continue;

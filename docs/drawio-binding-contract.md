@@ -144,8 +144,9 @@ in the `classic` theme. So a corner can differ from the SVG, but the route and t
 `none` for every link.
 
 The `parent` of a link is the nearest group or duo that holds both ends: an end on a frame is inside it when the other end is inside too.
-A link from a node to itself is a child of that node. The parent is a cell further out when a frame that
-draw.io paints later would hide the line, and the layer when no group or duo holds both ends. The taps of a mesh bus follow the same rule.
+A link from a node to itself is a child of that node. A link whose line runs outside the frame of its two ends is still a child of that frame,
+so its bends move, copy and fold with the frame. The parent is a cell further out only when a frame that draw.io paints later would hide the line
+or its label, and the layer when no group or duo holds both ends. The taps of a mesh bus follow the same rule.
 The waypoints are relative to the origin of that parent. To get sheet coordinates, add the positions of all parents.
 
 ### 3.1 Labels

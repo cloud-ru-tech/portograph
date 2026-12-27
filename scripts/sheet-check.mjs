@@ -723,7 +723,7 @@ export function drawioProblems(doc, xml, drawing, hand) {
   for (const id of links.keys()) if (!expected.has(id) && !meshContract.has(id)) found.add(`link cell ${id} is no input link`);
   if (!hand) duoProblems(doc, cells, nodes, groups, links, byKindId('duo'), bound('duo-title'), contractIds, found);
   if (!hand) groupTitleProblems(groups, bound('group-title'), drawing, found);
-  if (!hand) hiddenLinkProblems(cells, nodes, groups, byKindId('duo'), links, drawing, drawingIds, contractIds, found);
+  if (!hand) placedLinkProblems(cells, links, bound('link-label'), drawing, drawingIds, contractIds, found);
   for (const cell of cells.values()) {
     if (cell.inner.getAttribute('edge') !== '1') continue;
     for (const which of ['source', 'target']) {
@@ -747,44 +747,132 @@ function segmentEnters(a, b, r) {
 }
 
 /**
- * The group titles of a draw.io file (contract section 3.1): each titled group has its title on its own cell. The automatic export writes
- * no `group-title` cell, also when a link crosses the title.
+ * The group titles of a draw.io file (contract section 3.1): each titled group has its title on its own cell, with its line breaks. The
+ * automatic export writes no `group-title` cell, also when a link crosses the title.
  */
 function groupTitleProblems(groups, titles, drawing, found) {
   for (const title of titles) found.add(`group-title cell ${title.id}: the title of a group is the label of its cell`);
-  const words = (text) => (text ?? '').replace(/\s+/g, ' ').trim();
   for (const body of (drawing?.items ?? []).filter((item) => item.kind === 'group' && !item.duoId)) {
     const cell = groups.get(body.id)?.[0];
     if (cell === undefined || !visible(body.title?.text)) continue;
-    if (words(cell.attr('label')) !== words(body.title.text)) found.add(`group ${body.id} shows the title "${words(cell.attr('label'))}", not "${words(body.title.text)}"`);
+    const want = xmlScalar(body.title.text), have = cell.attr('label') ?? '';
+    if (have !== want) found.add(`group ${body.id} shows the title ${JSON.stringify(have)}, not ${JSON.stringify(want)}`);
   }
 }
 
+/** Distance in px within which a point of the draw.io file is on the line, or at the label place, of the drawing. */
+const SAME = 0.01;
+/** One part of a cell id (contract section 2): the separator and the escape sign are escaped. */
+const idPart = (text) => text.replaceAll('%', '%25').replaceAll('~', '%7e');
+const child = (element, name) => [...(element?.childNodes ?? [])].find((node) => node.localName === name);
+/** A number attribute of a geometry. draw.io reads an absent one as 0. */
+const measure = (element, name) => { const text = element?.getAttribute(name); return text ? Number(text) : 0; };
+const offsetOf = (geometry) => {
+  const point = [...(geometry?.childNodes ?? [])].find((node) => node.localName === 'mxPoint' && node.getAttribute('as') === 'offset');
+  return { x: measure(point, 'x'), y: measure(point, 'y') };
+};
+const styleOf = (cell) => new Map((cell.inner.getAttribute('style') ?? '').split(';').map((entry) => entry.split('=')));
+
+/** The distance from `p` to a polyline. */
+function toLine(p, line) {
+  return Math.min(...line.slice(1).map((b, i) => {
+    const a = line[i], dx = b.x - a.x, dy = b.y - a.y, t = Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / (dx * dx + dy * dy || 1)));
+    return Math.hypot(p.x - a.x - t * dx, p.y - a.y - t * dy);
+  }));
+}
+
+/** The point at `at` (-1 to 1) of the length of a polyline: where draw.io puts a label. */
+function alongLine(line, at) {
+  const lengths = line.slice(1).map((b, i) => Math.hypot(b.x - line[i].x, b.y - line[i].y));
+  let left = (at + 1) / 2 * lengths.reduce((sum, length) => sum + length, 0), i = 0;
+  while (i < lengths.length - 1 && left > lengths[i]) left -= lengths[i++];
+  const t = lengths[i] ? left / lengths[i] : 0;
+  return { x: line[i].x + t * (line[i + 1].x - line[i].x), y: line[i].y + t * (line[i + 1].y - line[i].y) };
+}
+
+/** Whether a rectangle `w` by `h` around `c`, turned by `degrees`, covers a part of the box `r` (separating axes). */
+function turnedOverlap(c, w, h, degrees, r) {
+  const angle = degrees * Math.PI / 180, u = { x: Math.cos(angle), y: Math.sin(angle) }, v = { x: -u.y, y: u.x }, o = centre(r);
+  const spread = (axis) => (Math.abs(u.x * axis.x + u.y * axis.y) * w + Math.abs(v.x * axis.x + v.y * axis.y) * h + Math.abs(axis.x) * r.w + Math.abs(axis.y) * r.h) / 2;
+  return [u, v, { x: 1, y: 0 }, { x: 0, y: 1 }].every((axis) => Math.abs((c.x - o.x) * axis.x + (c.y - o.y) * axis.y) < spread(axis) - EPS);
+}
+
 /**
- * No body hides a link in draw.io, which paints cells in model preorder: each parent, then its children in document order. The edge of a
- * link can be a child of a frame or a node, so no frame or node that the link enters may come after the edge.
+ * The lines and link labels as draw.io places them, read from the file alone: each cell through its chain of parents, each line from its
+ * pinned ends and its waypoints. Every cell must be under the root cell. A line must be the line of the drawing, a label must have its
+ * centre where the drawing has it, and no node, group or duo that draw.io paints later may cover either. draw.io paints cells in model
+ * preorder: each parent, then its children in document order. The taps of a mesh bus are checked as the links are.
  */
-function hiddenLinkProblems(cells, nodes, groups, duos, links, drawing, drawingIds, contractIds, found) {
-  if (drawing === undefined) return;
+function placedLinkProblems(cells, links, labels, drawing, drawingIds, contractIds, found) {
   const children = new Map();
   for (const cell of cells.values()) {
     if (!children.has(cell.parent)) children.set(cell.parent, []);
     children.get(cell.parent).push(cell.id);
   }
+  // A parent chain that does not end at the root cell is a missing parent or a loop: draw.io drops such a cell.
   const order = new Map();
-  const visit = (id) => { order.set(id, order.size); for (const child of children.get(id) ?? []) visit(child); };
-  for (const id of children.get(undefined) ?? []) visit(id);
-  const cellOf = new Map(drawingIds.map((id, index) => [id, links.get(contractIds[index])?.[0]]));
-  const bodies = drawing.items.map((item) => [item, (item.duoId ? duos.get(item.duoId) : (item.kind === 'group' ? groups : nodes).get(item.id))?.[0]])
-    .filter(([, cell]) => cell !== undefined);
-  for (const wire of drawing.links) {
-    const edge = cellOf.get(wire.id);
-    if (edge === undefined) continue;
-    for (const [item, cell] of bodies) {
-      if (order.get(cell.id) > order.get(edge.id) && wire.points.some((point, i) => i > 0 && segmentEnters(wire.points[i - 1], point, item))) {
-        found.add(`${item.kind} ${item.id} paints over link ${wire.id} in draw.io`);
-      }
+  const visit = (id) => { order.set(id, order.size); for (const next of children.get(id) ?? []) visit(next); };
+  if (cells.has('0')) visit('0');
+  for (const cell of cells.values()) if (!order.has(cell.id)) found.add(`cell ${cell.id} is not under the root cell: its parent is ${cell.parent ?? '(none)'}${cells.has(cell.parent) ? '' : ', which is no cell'}`);
+  if (drawing === undefined) return;
+
+  const boxes = new Map();
+  /** The box of a cell on the sheet. The root, a layer and an edge have the origin of their parent and no size. */
+  const box = (id) => {
+    if (!boxes.has(id)) {
+      const cell = cells.get(id), geometry = child(cell.inner, 'mxGeometry'), up = id === '0' ? { x: 0, y: 0, w: 0, h: 0 } : box(cell.parent);
+      const own = cell.inner.getAttribute('vertex') === '1', relative = geometry?.getAttribute('relative') === '1', offset = offsetOf(geometry);
+      const x = measure(geometry, 'x'), y = measure(geometry, 'y');
+      boxes.set(id, !own ? { x: up.x, y: up.y, w: 0, h: 0 } : {
+        x: up.x + (relative ? x * up.w + offset.x : x), y: up.y + (relative ? y * up.h + offset.y : y),
+        w: measure(geometry, 'width'), h: measure(geometry, 'height') });
     }
+    return boxes.get(id);
+  };
+  /** The line of an edge, or undefined when an end has neither a pinned cell nor a free point. */
+  const lineOf = (edge) => {
+    const geometry = child(edge.inner, 'mxGeometry'), style = styleOf(edge), origin = box(edge.parent);
+    const free = (which) => [...(geometry?.childNodes ?? [])].find((node) => node.localName === 'mxPoint' && node.getAttribute('as') === `${which}Point`);
+    const place = (point) => ({ x: origin.x + measure(point, 'x'), y: origin.y + measure(point, 'y') });
+    const end = (which, prefix) => {
+      const cell = cells.get(edge.inner.getAttribute(which) ?? ''), x = Number.parseFloat(style.get(`${prefix}X`)), y = Number.parseFloat(style.get(`${prefix}Y`));
+      if (cell !== undefined && order.has(cell.id) && finite(x) && finite(y)) { const r = box(cell.id); return { x: r.x + x * r.w, y: r.y + y * r.h }; }
+      return free(which) && place(free(which));
+    };
+    const line = [end('source', 'exit'), ...[...(child(geometry, 'Array')?.childNodes ?? [])].filter((node) => node.localName === 'mxPoint').map(place), end('target', 'entry')];
+    return line.every((point) => point !== undefined && finitePoint(point)) ? line : undefined;
+  };
+  const bodies = [...cells.values()].filter((cell) => ['node', 'group', 'duo'].includes(cell.attr('pg-kind')) && order.has(cell.id));
+  const later = (cell) => bodies.filter((body) => order.get(body.id) > order.get(cell.id));
+  const name = (body) => `${body.attr('pg-kind')} ${body.attr('pg-id')}`;
+  const pins = new Map(drawing.pins.map((pin) => [pin.id, pin])), index = new Map(drawingIds.map((id, i) => [id, i]));
+
+  for (const wire of drawing.links) {
+    const id = contractIds[index.get(wire.id)], what = id === undefined ? `bus tap ${wire.id}` : `link ${id}`;
+    const tap = cells.get(`pg-busStub~${idPart(wire.id)}`), edges = id === undefined ? (tap ? [tap] : []) : links.get(id) ?? [];
+    if (id === undefined && tap === undefined) { found.add(`${what} has no cell`); continue; }
+    const placed = edges.filter((edge) => order.has(edge.id)).map((edge) => [edge, lineOf(edge)]);
+    if (placed.length === 0) continue; // The absent or lost cell has its own problem.
+    if (placed.some(([, line]) => line === undefined)) { found.add(`${what} has an end without a place in draw.io`); continue; }
+    const drawn = wire.points.map((p) => ({ x: p.x - drawing.canvas.x, y: p.y - drawing.canvas.y }));
+    // The drawing goes to the centre of a port. The file starts at the painted box, so a point inside a port of an end can be absent.
+    const hidden = (p) => [wire.from, wire.to].some((pin) => pins.has(pin) && holdsPoint(pins.get(pin), p));
+    if (placed.some(([, line]) => line.some((p) => toLine(p, drawn) > SAME)) ||
+        drawn.some((p, i) => !hidden(wire.points[i]) && Math.min(...placed.map(([, line]) => toLine(p, line))) > SAME)) found.add(`${what} has another line in draw.io than in the drawing`);
+    for (const [edge, line] of placed) for (const body of later(edge)) {
+      const r = box(body.id), open = { x: r.x + EPS, y: r.y + EPS, w: r.w - 2 * EPS, h: r.h - 2 * EPS };
+      if (line.some((p, i) => i > 0 && segmentEnters(line[i - 1], p, open))) found.add(`${name(body)} paints over ${what} in draw.io`);
+    }
+
+    if (!visible(wire.label?.text) || !wire.labelBox) continue; // Without a measured place the text is a tooltip.
+    const chip = labels.find((cell) => cell.attr('pg-of') === id && order.has(cell.id)), [edge, line] = placed.find(([cell]) => cell.id === chip?.parent || visible(cell.attr('label'))) ?? [];
+    if (edge === undefined) continue; // A lost label has its own problem.
+    const geometry = child((chip ?? edge).inner, 'mxGeometry'), offset = offsetOf(geometry), from = alongLine(line, measure(geometry, 'x'));
+    const w = chip ? measure(geometry, 'width') : wire.labelBox.w, h = chip ? measure(geometry, 'height') : wire.labelBox.h;
+    const c = { x: from.x + offset.x + (chip ? w / 2 : 0), y: from.y + offset.y + (chip ? h / 2 : 0) }, want = centre(wire.labelBox);
+    if (!(Math.hypot(c.x + drawing.canvas.x - want.x, c.y + drawing.canvas.y - want.y) <= SAME)) found.add(`the label of ${what} has another place in draw.io than in the drawing`);
+    const turn = chip ? Number(styleOf(chip).get('rotation') ?? 0) : 0;
+    for (const body of later(chip ?? edge)) if (turnedOverlap(c, w, h, turn, box(body.id))) found.add(`${name(body)} paints over the label of ${what} in draw.io`);
   }
 }
 

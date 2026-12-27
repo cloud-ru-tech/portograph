@@ -80,10 +80,10 @@ export function drawioOrder(d:Pick<Drawing,'items'|'links'>):Body[] {
   return out;
 }
 
-/** Preorder start and subtree end of each body in the draw.io model. */
-export function bodySpans(d:Pick<Drawing,'items'|'links'>) {
+/** Preorder start and subtree end of each body in the draw.io model. `bodies` is `drawioOrder(d)`. */
+export function bodySpans(d:Pick<Drawing,'items'|'links'>,bodies=drawioOrder(d)) {
   const children=new Map<string|undefined,Body[]>();
-  for(const b of drawioOrder(d)) {
+  for(const b of bodies) {
     if(!children.has(b.parent)) children.set(b.parent,[]);
     children.get(b.parent)!.push(b);
   }
