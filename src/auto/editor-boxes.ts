@@ -17,7 +17,8 @@ const outside = (r: Rect, frame: Rect) =>
  * bring it into contact with another body, and the layout does not have that. `outline` is the width of the painted line of a body.
  *
  * On one axis a frame moves only its left or its top side, so a new contact comes from the frame on the far side of it alone. So
- * the order of the items does not matter (R3): the frames around a frame come first, and the x axis comes before the y axis.
+ * the order of the items does not matter (R3): the frames around a frame come first. x is decided before y, and a frame that stays is
+ * not tried again, also when a later move of another frame makes room for it.
  *
  * `boxes` has the coordinates of the drawing. `corner` is the place of a body in the cell of its parent.
  */
@@ -27,10 +28,13 @@ export function editorBoxes({ items, canvas }: Pick<Drawing, 'items' | 'canvas'>
   const around = (b: Body): string[] => b.parent === undefined ? [] : [b.parent, ...around(layout.get(b.parent)!)];
   const frames = items.filter(folds).map(b => ({ b, up: around(b) })).sort((f, g) => f.up.length - g.up.length);
 
+  /** The right and the bottom side of a body, which no move changes. The sum after a move can have other last digits. */
+  const far = new Map(items.map(b => [b.id, { x: b.x + b.w, y: b.y + b.h }]));
   /** The contacts of two bodies: line on line, and the box of each one on the line of the other. */
   const contacts = (a: Body, b: Body) => [[1, 1], [0, 1], [1, 0]].map(([i, j]) => {
     const line = (i! * outline(a) + j! * outline(b)) / 2 - eps;
-    return a.x < b.x + b.w + line && b.x < a.x + a.w + line && a.y < b.y + b.h + line && b.y < a.y + a.h + line;
+    const p = far.get(a.id)!, q = far.get(b.id)!;
+    return a.x < q.x + line && b.x < p.x + line && a.y < q.y + line && b.y < p.y + line;
   });
   const leaves = (b: Body, box: Body, frame: Body, frameBox: Body) => {
     const had = outside(b, frame);

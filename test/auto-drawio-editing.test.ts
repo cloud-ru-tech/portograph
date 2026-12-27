@@ -564,6 +564,22 @@ describe('the place of a frame in draw.io', () => {
     expect(frames([a, b])).toEqual({ a: [100, 20], b: [10, 101.4] });
   });
 
+  it('does not depend on the order of the bodies where the lines of two frames meet to the last digit', () => {
+    // In the layout, x + width of g is a little more than 256.00001, so z at 257 would touch g. After the move of g, the sum has other last digits.
+    const g = box('g', 'group', 5.004, 16, 250.99601, 99), z = box('z', 'group', 257.4, 16, 80, 99);
+    expect(5.004 + 250.99601).not.toBe(5 + (250.99601 + (5.004 - 5)));
+    for (const items of [[g, z], [z, g]]) expect(frames(items)).toEqual({ g: [5, 16], z: [257.4, 16] });
+    const turned = (b: Body) => box(b.id, 'group', b.y, b.x, b.h, b.w);
+    expect(frames([turned(g), turned(z)])).toEqual({ g: [16, 5], z: [16, 257.4] });
+  });
+
+  it('is the place of the layout when the frame around it stays and the whole pixel is outside that frame', () => {
+    // The node n stops g on the x axis. It is above z, so only g can stop z.
+    const n = box('n', 'node', 50.9, 20, 48, 36), g = box('g', 'group', 100.4, 10.4, 112, 200), z = box('z', 'group', 100.45, 90.23, 80, 95, { parent: 'g' });
+    expect(frames([n, g, z])).toEqual({ g: [100.4, 10], z: [100.45, 90] });
+    expect(frames([g, z])).toEqual({ g: [100, 10], z: [100, 90] });
+  });
+
   it('is at most half a pixel from the layout, and brings no child outside, for nested frames at any place', () => {
     let seed = 7, stay = 0;
     const part = () => (seed = seed * 48271 % 2147483647) % 21 / 20;
