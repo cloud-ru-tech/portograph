@@ -341,7 +341,7 @@ export function compareRenders(c: CompareInput) {
       const me = at(id);
       if (!me) return undefined;
       const rank = [...pills].filter(k => {
-        if (pillOwner.get(k) !== owner || (frame && !c.pillEdits.has(k))) return false;
+        if (pillOwner.get(k) !== owner || !c.pillEdits.has(k)) return false;
         const p = at(k);
         return p && p.side === me.side && p.along < me.along;
       }).length;

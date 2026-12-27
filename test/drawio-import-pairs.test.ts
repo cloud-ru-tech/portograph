@@ -120,6 +120,22 @@ describe('a port that comes to a side with gaps', () => {
   });
 });
 
+describe('a small drag beside a port without an accepted place', () => {
+  const nodes = { group: 'portograph: 3\ngroups: {box: {ports: [p, q, r]}}\nnodes: {m: {group: box}}\nlinks: []\n', node: 'portograph: 3\ngroups: {out: {}}\nnodes: {box: {group: out, ports: [p, q, r]}}\nlinks: []\n' };
+  it.each((['group', 'node'] as const).flatMap(kind => ['p q r', 'p - q r'].flatMap(list => ['deleted', 'refused'].map(how => [kind, list, how] as const))))('on a %s with E %s keeps the order when the port q is %s', async (kind, list, how) => {
+    for (const [port, dy] of [['p', 5], ['r', -5]] as const) for (const by of [0, 40]) {
+      const s = await open(nodes[kind], `layout: 1\nnodes: {${kind === 'group' ? 'm' : 'box'}: 1-3 1-3 fill}\nports: {box: E ${list}}\nlinks: {}\n`);
+      grow(s.edit, 'box', 'S', by);
+      if (how === 'refused') s.edit.move('pg:port:box.q#1', -s.edit.box('box').w / 2, 0);
+      else { const cell = s.edit.cell('pg:port:box.q#1').parentNode!; cell.parentNode!.removeChild(cell); }
+      s.edit.move(`pg:port:box.${port}#1`, 0, dy);
+      const { layout, reports } = await s.read();
+      expect(portLine(layout, 'box'), `${port} ${by}`).toBe(`E ${list}`);
+      expect(reports).toContainEqual(expect.stringMatching(new RegExp(`^port pg:port:box\\.${port}#1: the pill moved along side E`)));
+    }
+  });
+});
+
 describe('the limit of a slot', () => {
   it.each([[0.9, 'E jack jack#2 - spare W align feed'], [1.1, 'E jack - jack#2 spare W align feed']])('reads a drop %s px beside a gap as %s', async (off, list) => {
     const s = await open(text(`${FILES}/drag-after-taller-frame.yaml`), text(`${FILES}/drag-after-taller-frame.layout.yaml`)), y = (port: string) => centre(s.edit.box(`pg:port:rack.${port}`))[1];

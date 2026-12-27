@@ -77,11 +77,12 @@ interface SideList { slots: (ResolvedPortSlot | undefined)[]; slotted: boolean }
 
 /** The list is read again only for a port that a person dragged on this side, or that came to it. On a side with no such port,
  * and with each of its ports, the exported list stays as it is, also when a new size of the owner makes two ports cross.
- * A port that is here without an accepted place (`missing`) keeps its slot, as each port that nobody touched does. */
-function readSide(side: Side, template: ResolvedPortSlot[], places: Place[], missing: ResolvedPortSlot[], frame: boolean, geometry: Geometry, before: (a: Place, b: Place) => boolean): SideList {
-  const placeOf = new Map(places.map(p => [p.slot, p]));
+ * A port that is here without an accepted place (`missing`) keeps its slot, as each port that nobody touched does, and its
+ * exported place counts for the order. */
+function readSide(side: Side, template: ResolvedPortSlot[], places: Place[], missing: Place[], frame: boolean, geometry: Geometry, before: (a: Place, b: Place) => boolean): SideList {
+  const placeOf = new Map([...places, ...missing].map(p => [p.slot, p]));
   const movers = places.filter(p => p.dragged || p.slot.side !== side);
-  const kept = template.filter(s => s.port && (placeOf.has(s) || missing.includes(s)));
+  const kept = template.filter(s => placeOf.has(s));
   const complete = kept.length === template.filter(s => s.port).length;
   if (!movers.length && complete) return { slots: template, slotted: false };
   const fixed = kept.filter(s => !movers.some(p => p.slot === s));
@@ -174,19 +175,25 @@ export function readPorts(original: ResolvedLayout, geometry: Geometry, referenc
     if (!own.length) continue;
     const frame = own[0]!.group !== undefined;
     const owner = frame ? { group: id } : { node: id };
-    const seen: Place[] = [], missing: ResolvedPortSlot[] = [];
+    const seen: Place[] = [], missing: Place[] = [];
+    /** Where the exported place of a port is on its edited owner. */
+    const keep = (slot: ResolvedPortSlot) => {
+      const key = `pg:port:${slot.point}`, was = pillPlace(reference, id, key, frame, slot.side)!, box = absoluteBox(edited, id);
+      const length = box && was.relative ? horizontal(slot.side) ? box.w : box.h : was.length;
+      missing.push({ ...was, side: slot.side, along: alongAfter(was.along, was.length, length), length, slot, dragged: false });
+    };
     for (const slot of own) {
       if (!slot.port) continue;
       const key = `pg:port:${slot.point}`, cell = edited.get(key);
       // The parent sets the coordinate origin only. Never transfer a port
       // to another owner based on a drag, an edited binding or a copy.
       const group = frame ? cell?.attrs['pg-group'] : undefined;
-      if (frame && (group !== id || cell?.attrs['pg-node'] !== undefined)) { missing.push(slot); continue; }
+      if (frame && (group !== id || cell?.attrs['pg-node'] !== undefined)) { keep(slot); continue; }
       const place = pillPlace(edited, group ?? id, key, frame);
       if (!place) {
         // A relative pill in another cell has a place there: it jumped, and the comparison names its parent.
         if (frame ? cell : cell && !readable(cell)) reports.push(`port ${key}: missing geometry for the port or its ${frame ? 'frame' : 'node'} ${id}`);
-        missing.push(slot);
+        keep(slot);
         continue;
       }
       const dragged = draggedPill(reference, edited, id, key, place, frame), { off, along, length, same, relative } = place;
@@ -195,7 +202,7 @@ export function readPorts(original: ResolvedLayout, geometry: Geometry, referenc
           : place.touching ? undefined : 'the port is off the sides of its node';
         if (reason) {
           reports.push(`port ${key}: ${reason} in drawio, so the port keeps its carried side ${slot.side}`);
-          missing.push(slot);
+          keep(slot);
           continue;
         }
       }
@@ -211,8 +218,8 @@ export function readPorts(original: ResolvedLayout, geometry: Geometry, referenc
       // At a tie keep the carried order (also for coincident node pills).
       const before = (a: Place, b: Place) => (a.along - b.along || own.indexOf(a.slot) - own.indexOf(b.slot)) < 0;
       const places = seen.filter(s => s.side === side).sort((a, b) => before(a, b) ? -1 : 1);
-      if (!places.length && !template.some(s => missing.includes(s))) continue;
-      const { slots, slotted } = readSide(side, template, places, missing, frame, geometry, before);
+      if (!places.length && !missing.some(p => p.side === side)) continue;
+      const { slots, slotted } = readSide(side, template, places, missing.filter(p => p.side === side), frame, geometry, before);
       if (slotted) for (const { slot } of places) pillEdits.get(`pg:port:${slot.point}`)!.slotted = true;
       const align = template.some(s => s.align) ? { align: true as const } : {};
       slots.forEach((s, i) => result.push(s
