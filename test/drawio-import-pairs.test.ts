@@ -78,6 +78,13 @@ describe('a side whose ports a person did not touch', () => {
     expect({ reports, errors }).toEqual({ reports: [], errors: [] });
   });
 
+  // In the shorter frame, jack#2 is at the place of an earlier gap. It keeps its own slot, so the four gaps stay.
+  it('keeps the gaps between the ports that stay when another port leaves the side of that frame', async () => {
+    const { layout, reports, errors } = await saved('port-leaves-shorter-frame-side', 'drag-after-taller-frame');
+    expect(portLine(layout, 'rack')).toBe('N spare E jack - - - - jack#2 W align feed');
+    expect({ reports, errors }).toEqual({ reports: [], errors: [] });
+  });
+
   it('keeps the slots of the other ports when a person drags one port in that frame', async () => {
     const drag = async (port: string, dy: number) => {
       const edit = new Edit(inflated(`${FILES}/shorter-frame-with-gaps.drawio`)).move(`pg:port:rack.${port}`, 0, dy);
