@@ -142,7 +142,7 @@ it('accepts a title halo only as true on a group, in a previous drawing and in a
   expect(evaluate(net,odd).errors).toContainEqual(expect.stringContaining('Missing or invalid body'));
 });
 
-it('finds a draw.io parent that paints each haloed title above the chord, or none',()=>{
+it('finds a frame that can hold a chord below each haloed title, or none',()=>{
   const box=(id:string,x:number,parent?:string,titleHalo?:true)=>({id,kind:'group' as const,x,y:0,w:100,h:100,parent,
     titleBox:{x:x+10,y:10,w:80,h:20},...(titleHalo?{titleHalo}:{})}) as unknown as Body;
   const chord={points:[{x:-50,y:20},{x:350,y:20}]};
@@ -164,7 +164,7 @@ it('finds a draw.io parent that paints each haloed title above the chord, or non
   }
 });
 
-it('draws the halo in the group fill of the author style in every export',()=>{
+it('draws the halo in the group fill of the author style in SVG',()=>{
   const text=readFileSync('goldens/synthetic/a-chord-can-pass-behind-a-group-title.yaml','utf8')+
     'css: ".group { stroke: #800000; } .group-box { fill: #ffe4e1; }"\n';
   const d=autoLayout(parse(text)).recommended.drawing;
@@ -172,7 +172,9 @@ it('draws the halo in the group fill of the author style in every export',()=>{
   const title=renderAutoSvg(d,'light').match(/<g class="pg-group-title" data-pg-kind="group-title" data-of="garden">(.*?)<\/g>/)![1]!;
   expect(title).toContain('stroke="#ffe4e1"');
   expect(title).toContain('stroke-width="5"');
-  expect(renderAutoDrawio(d,'light')).toMatch(/pg-of="garden"><mxCell [^>]*fillColor=light-dark\(#ffe4e1,#ffe4e1\);/);
+  // draw.io has no halo: the title is the label of the frame, which has the fill of the author.
+  expect(renderAutoDrawio(d,'light')).toMatch(/label="Garden stations along the river" pg-kind="group" pg-id="garden"><mxCell [^>]*fillColor=light-dark\(#ffe4e1,#ffe4e1\);/);
+  expect(renderAutoDrawio(d,'light')).not.toContain('pg-kind="group-title"');
 });
 
 it('changes a complete solid block as one and leaves a fabric block whole when it cannot',()=>{
@@ -231,9 +233,10 @@ it('moves a group title away from the chords, and keeps the side in every record
     {a:w.points[i]!,b:q,minX:Math.min(q.x,w.points[i]!.x),maxX:Math.max(q.x,w.points[i]!.x),minY:Math.min(q.y,w.points[i]!.y),maxY:Math.max(q.y,w.points[i]!.y)},
     upper.titleBox))).toBe(false);
   expect(restoreAutoLayout(doc,saveAutoLayout(doc,d))).toEqual(d);
-  // draw.io places the group label at the turned title: spacingTop reaches the bottom strip.
+  // draw.io hangs the group label on the bottom of the frame, where the turned title stands.
   const cell=renderAutoDrawio(d).match(/pg-id="upper"[^>]*><mxCell [^>]*style="([^"]*)"/)![1]!;
-  expect(Number(cell.match(/spacingTop=([\d.]+)/)![1])).toBeGreaterThan(upper.h/2);
+  expect(cell).toMatch(/verticalAlign=bottom;spacing=0;spacingBottom=\d+;/);
+  expect(cell).not.toContain('spacingTop=');
 });
 
 it('moves the frame round its content when moving the content would flatten the chords',()=>{

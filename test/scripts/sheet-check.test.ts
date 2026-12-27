@@ -449,7 +449,7 @@ describe('duo frames', () => {
 });
 
 describe('group titles in draw.io', () => {
-  it('requires a haloed title to paint after each chord behind it and to stay a child of its group', async () => {
+  it('refuses a separate title cell and a wrong title, also where a link crosses the title', async () => {
     const { readFileSync } = await import('node:fs');
     const { parse } = await import('../../src/input.js');
     const { autoLayout, renderAutoDrawio } = await import('../../src/auto/index.js');
@@ -458,13 +458,24 @@ describe('group titles in draw.io', () => {
     expect(drawing.items.find((b) => b.id === 'access')!.titleHalo).toBe(true);
     const xml = renderAutoDrawio(drawing);
     expect(drawioProblems(doc, xml, drawing)).toEqual([]);
-    const layer = xml.replace(/parent="pg-group~access"( source)/g, 'parent="pg-layer~diagram"$1');
-    expect(drawioProblems(doc, layer, drawing)).toContainEqual(expect.stringMatching(/^link .* paints over the title of group access in draw.io$/));
-    const loose = xml.replace(/(pg-of="access"><mxCell [^>]*)parent="pg-group~access"/, '$1parent="pg-layer~diagram"');
-    expect(drawioProblems(doc, loose, drawing)).toContain('group-title cell pg-groupTitle~access is a child of pg-layer~diagram, not of its group cell pg-group~access');
-    const wrong = xml.replace(/(id="pg-groupTitle~access" label=")[^"]*"/, '$1Some other words"');
+    const cell = '<object id="pg-groupTitle~access" label="Access" pg-kind="group-title" pg-of="access"><mxCell vertex="1" parent="pg-group~access"/></object>';
+    expect(drawioProblems(doc, xml.replace('</root>', cell + '</root>'), drawing)).toEqual(['group-title cell pg-groupTitle~access: the title of a group is the label of its cell']);
+    const wrong = xml.replace(/(id="pg-group~access" label=")[^"]*"/, '$1Some other words"');
     expect(wrong).not.toBe(xml);
     expect(drawioProblems(doc, wrong, drawing)).toContainEqual(expect.stringMatching(/^group access shows the title "Some other words"/));
+  });
+
+  it('names a body that paints over a link', async () => {
+    const { readFileSync } = await import('node:fs');
+    const { parse } = await import('../../src/input.js');
+    const { autoLayout, renderAutoDrawio } = await import('../../src/auto/index.js');
+    // Two links of this sheet join members of `core` and go through a frame that paints after `core`.
+    const doc = parse(readFileSync('goldens/synthetic/two-rank-rows-of-one-frame-are-ordered-together.yaml', 'utf8'));
+    const drawing = autoLayout(doc).recommended.drawing, xml = renderAutoDrawio(drawing);
+    expect(drawioProblems(doc, xml, drawing)).toEqual([]);
+    const hidden = xml.replace(/(pg-id="hub-1-&gt;rr-1"[^>]*><mxCell edge="1" parent=")[^"]*"/, '$1pg-group~core"');
+    expect(hidden).not.toBe(xml);
+    expect(drawioProblems(doc, hidden, drawing)).toContainEqual(expect.stringMatching(/^group .* paints over link .* in draw.io$/));
   });
 
   it('requires the title text of a plain group on its cell', async () => {

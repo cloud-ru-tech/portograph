@@ -50,7 +50,7 @@ function separate(a: Polygon, b: Polygon, clearance: number) {
   return false;
 }
 
-/** Subdivide for editable draw.io waypoints. The control hull of each
+/** Subdivide a cubic for the clearance check. The control hull of each
  * piece lies within 0.25 px of its chord. Reject pathological inputs. */
 function flatten(a: Point, b: Point, c: Point, d: Point, out: Point[], depth = 0): boolean {
   const x = d.x-a.x, y = d.y-a.y;
@@ -122,10 +122,12 @@ function reach(bend: Point, other: Point, terminal?: Rect) {
   return length*(1-leave);
 }
 
+/** `steps` is the path that SVG draws. `waypoints` is the same path as chords, within 0.25 px: the line that the corner
+ * size of draw.io is compared with (`drawioCorners`). */
 export interface SmoothPath { steps: Step[]; waypoints: Point[] }
 
 // Four chords follow a quarter circle of radius <= 4 to within
-// 4 * (1 - cos(pi/16)) < 0.08 px in the editable connector.
+// 4 * (1 - cos(pi/16)) < 0.08 px.
 function arcSamples(start: Point, bend: Point, end: Point) {
   const points=[start];
   for (let j=1;j<4;j++) {
@@ -144,7 +146,7 @@ function arcSamples(start: Point, bend: Point, end: Point) {
  * B + (1-t)^3 (A-B) + t^3 (C-B). Between any two parameters it lies
  * inside the triangle formed by B and those two curve points (convexity
  * of both powers). The triangles cover the entire sweep from the old
- * legs to the new curve, including every chord in the editable export.
+ * legs to the new curve, including every chord in `waypoints`.
  * Reserve each sweep before trying another, even on the same wire. */
 export function smoothCables(d: Drawing): Map<Wire,SmoothPath> {
   const paths = new Map<Wire,SmoothPath>();
@@ -222,4 +224,71 @@ export function smoothCables(d: Drawing): Map<Wire,SmoothPath> {
     }
   }
   return paths;
+}
+
+/** The corners that draw.io paints on a line with `rounded=1` (`mxShape.addPoints`): from each corner back to at most
+ * `reach` px, and at most half of the run that is left, a quadratic curve with its control at the corner. */
+function nativeCorners(line: readonly Point[], reach: number): Point[][] {
+  const curves: Point[][] = [];
+  let from = line[0]!;
+  for (let i=1;i<line.length-1;i++) {
+    const b=line[i]!, c=line[i+1]!, before=Math.hypot(from.x-b.x,from.y-b.y), after=Math.hypot(c.x-b.x,c.y-b.y);
+    const start=mix(b,from,Math.min(reach/before,0.5)), end=mix(b,c,Math.min(reach/after,0.5));
+    curves.push(Array.from({length:nativeSteps+1},(_,k)=>mix(mix(start,b,k/nativeSteps),mix(b,end,k/nativeSteps),k/nativeSteps)));
+    from=end;
+  }
+  return curves;
+}
+/** Chords for one native corner. The curve of the widest corner (30 px on both legs) is within 0.25 px of its eight chords. */
+const nativeSteps = 8;
+
+/** The largest distance in px from a vertex of one line to the other line, both ways. */
+function apart(a: readonly Point[], b: readonly Point[]) {
+  const far=(p: Point, line: readonly Point[]) => {
+    let best=Infinity;
+    for (let i=1;i<line.length;i++) {
+      const u=line[i-1]!, v=line[i]!, dx=v.x-u.x, dy=v.y-u.y;
+      const t=Math.max(0,Math.min(1,((p.x-u.x)*dx+(p.y-u.y)*dy)/(dx*dx+dy*dy||1)));
+      best=Math.min(best,Math.hypot(p.x-u.x-t*dx,p.y-u.y-t*dy));
+    }
+    return best;
+  };
+  return Math.max(...a.map(p=>far(p,b)),...b.map(p=>far(p,a)));
+}
+
+/** The largest `arcSize` in px that a link gets in draw.io. A person who adds a corner to the link gets the same size
+ * there, so a wide curve of the SVG is not followed to its full reach. */
+const maxArcSize = 60;
+/** Two distances in px that differ by less are one: the sampling of the curves decides no size. */
+const tie = 1e-6;
+
+/**
+ * The corner size of each link in draw.io, which has one `arcSize` for all corners of a line: half of it is the reach.
+ * The returned function takes a link, its exported line (`corners`) and the drawn part of its smoothed path (`curve`).
+ * It gives the `arcSize` in even px, or 0 for sharp corners.
+ *
+ * A size counts only when every corner of the link keeps the clearance that `smoothCables` keeps, also a corner that
+ * the SVG draws sharp. Of those sizes and 0 the one nearest to the smoothed path wins, the smaller size on a tie.
+ * The swept corners of a link are obstacles for the links after it, as in `smoothCables`.
+ */
+export function drawioCorners(d: Drawing) {
+  const blocks=obstacles(d);
+  return (wire: Wire, corners: readonly Point[], curve: readonly Point[]): number => {
+    const own=corners.slice(1).map((q,k)=>barrier([corners[k]!,q])), others=blocks.filter(o=>o.wire!==wire);
+    let best={size:0,off:apart(corners,curve),swept:[] as Barrier[]};
+    for (let size=2;size<=maxArcSize;size+=2) {
+      const turns=nativeCorners(corners,size/2);
+      const swept=turns.map((turn,i)=>turn.slice(1).map((q,k)=>barrier([corners[i+1]!,turn[k]!,q])));
+      const free=swept.every((regions,i)=>{
+        const bounds=barrier([turns[i]![0]!,corners[i+1]!,turns[i]!.at(-1)!]);
+        const local=[...own.filter((_,k)=>k!==i && k!==i+1),...others].filter(o=>nearby(bounds,o));
+        return regions.every(r=>clear(r,local));
+      });
+      if (!free) continue;
+      const off=apart([corners[0]!,...turns.flat(),corners.at(-1)!],curve);
+      if (off<best.off-tie) best={size,off,swept:swept.flat()};
+    }
+    blocks.push(...best.swept);
+    return best.size;
+  };
 }

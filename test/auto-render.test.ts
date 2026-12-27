@@ -273,12 +273,11 @@ describe('renderAutoDrawio', () => {
     expect([n(offset, 'x'), n(offset, 'y')]).toEqual([t.x - 60 - 120, t.y - 120]);
   });
 
-  it('keeps the orthogonal runs between arc waypoints and pins ends to terminal edges', () => {
+  it('stores the corners of the orthogonal runs and pins ends to terminal edges', () => {
     const points = Array.from(geometry('L3').getElementsByTagName('mxPoint')).filter(p => !p.hasAttribute('as'));
-    expect(points).toHaveLength(15);
-    expect(points.filter((_,i)=>i%5===0 || i%5===4).map(p=>[n(p,'x'),n(p,'y')])).toEqual([
-      [120,246],[124,250],[296,250],[300,246],[300,234],[304,230],
-    ]);
+    // The link ends inward on the frame of its node, so the corners are relative to that frame (20, 40).
+    expect(inner('L3').getAttribute('parent')).toBe('pg-group~site');
+    expect(points.map(p=>[n(p,'x')+20,n(p,'y')+40])).toEqual([[120,250],[300,250],[300,230]]);
     const style = inner('L3').getAttribute('style')!;
     expect(style).toContain('exitX=0.5;exitY=1;exitPerimeter=0');
     // The dot of the group end is on the right edge of the group box (20, 40, 300 x 220), at y = 230.

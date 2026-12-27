@@ -1,22 +1,24 @@
 import type { Body, Drawing, Point, Wire } from './types.js';
 import { enters } from './evaluate.js';
 
-// A group title with a halo paints above the chords that pass behind it,
-// in every export. SVG and PNG paint such titles last. draw.io paints a
-// cell with its parent, in child order, so the title stays a child of its
-// group (its last child) and each chord behind it becomes a child of a
-// group that ends before that title paints. These two functions are the
-// one record of that paint order: `evaluate` refuses a chord that no
-// order can show, and the draw.io export reads the same answer.
+// A group title with a halo paints above the chords that pass behind it in
+// SVG and PNG, which paint such titles last. draw.io has no halo: there the
+// title is the label of its frame, and a chord crosses the text.
+// `haloParent` is a rule of the layout: `evaluate` accepts a chord behind a
+// title only where one paint order of nested frames can show every frame it
+// enters below it and every title above it. The rule decides which drawings
+// are valid, so it stays as it is, also without a halo in draw.io.
+// `drawioOrder` is the order in which the draw.io export writes the bodies,
+// and `bodySpans` says what paints after what (`link-parents.ts`).
 
 const segment=(a:Point,b:Point)=>({a,b,minX:Math.min(a.x,b.x),minY:Math.min(a.y,b.y),maxX:Math.max(a.x,b.x),maxY:Math.max(a.y,b.y)});
 
 /**
  * The draw.io body order, a preorder of the group tree: each parent before
  * its children. Among siblings, groups without a haloed title first, then
- * nodes, then the subtrees that hold a haloed title, so a chord parented
- * inside such a subtree paints over the root nodes it ends on. A chord
- * behind a haloed title paints at the end of that title's subtree, so
+ * nodes, then the subtrees that hold a haloed title, so a chord held by
+ * such a subtree (`haloParent`) paints over the root nodes it ends on. A chord
+ * behind a haloed title is held at the end of that title's subtree, so
  * every other frame it enters must start before: such a frame's sibling
  * subtree comes first. Last tie-break: the id (R3). The order depends on
  * the drawing, never on the order of `items` or `links`.
@@ -79,7 +81,7 @@ export function drawioOrder(d:Pick<Drawing,'items'|'links'>):Body[] {
 }
 
 /** Preorder start and subtree end of each body in the draw.io model. */
-function spans(d:Pick<Drawing,'items'|'links'>) {
+export function bodySpans(d:Pick<Drawing,'items'|'links'>) {
   const children=new Map<string|undefined,Body[]>();
   for(const b of drawioOrder(d)) {
     if(!children.has(b.parent)) children.set(b.parent,[]);
@@ -97,12 +99,12 @@ function spans(d:Pick<Drawing,'items'|'links'>) {
 }
 
 /**
- * The draw.io parent of a wire: `undefined` when it passes behind no haloed
- * title (the diagram layer), the id of a group when it does, and `null`
- * when no parent paints every frame it enters below it and every haloed
+ * The frame that can hold a wire in a nested paint order: `undefined` when it
+ * passes behind no haloed title, the id of a group when it does, and `null`
+ * when no frame paints every frame it enters below it and every haloed
  * title it enters above it.
  */
-export function haloParent(d:Pick<Drawing,'items'|'links'>,w:Pick<Wire,'points'>,order=spans(d)):string|null|undefined {
+export function haloParent(d:Pick<Drawing,'items'|'links'>,w:Pick<Wire,'points'>,order=bodySpans(d)):string|null|undefined {
   if(w.points.length!==2) return;
   const s=segment(w.points[0]!,w.points[1]!);
   const frames=d.items.filter(b=>b.kind==='group' && enters(s,b));
@@ -125,6 +127,6 @@ export function haloParent(d:Pick<Drawing,'items'|'links'>,w:Pick<Wire,'points'>
 }
 
 export function haloParents(d:Pick<Drawing,'items'|'links'>) {
-  const order=spans(d);
+  const order=bodySpans(d);
   return new Map(d.links.map(w=>[w.id,haloParent(d,w,order)]));
 }

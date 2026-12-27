@@ -1,12 +1,14 @@
 import { svgPort, SVG_BINDING_SCHEMA } from '../render/svg-port.js';
 import { frameEnds, laneCounts, onFrame } from '../attachment.js';
 import { labelArea, validLabelRun } from './link-labels.js';
+import { bends } from './routing/labels.js';
 import { endPoint, isDot, isOuterEnd, knownOuterEnds, nameOutline, onLinkSide, outerEndFaults, takesOuterEnd, turnedLabel, visiblePath, visibleTerminal } from './terminal.js';
 import {ciscoBadge} from './cisco.js';
 import {bodyPath,pinPath,wirePath,svgAppearance,cellAppearance,type SvgAppearance} from './appearance.js';
 /**
  * All local layout methods share this renderer. Objects keep their measured
- * positions. SVG, PNG and draw.io share clearance-checked bends.
+ * positions. SVG and PNG draw clearance-checked bends. draw.io gets the corners
+ * and rounds them with the same clearance.
  */
 import { namePlace, portSpacing, portTextStyle } from '../render/port-text.js';
 import { checkRasterSize } from '../render/raster.js';
@@ -24,8 +26,9 @@ import { NOTE_FONT } from './network.js';
 import { compactLabel, knownLabelStyle } from './port-label.js';
 import { cableWidth } from './strokes.js';
 import { keepsTurn, onFace } from './place.js';
-import { drawioOrder, haloParents } from './halo.js';
-import { smoothCables, type SmoothPath } from './smooth.js';
+import { drawioOrder } from './halo.js';
+import { linkParents } from './link-parents.js';
+import { drawioCorners, smoothCables, type SmoothPath } from './smooth.js';
 import { refuseMetaSelection, svgMeta, type MetaAttributes } from './svg-meta.js';
 import { isMeshTap } from './mesh.js';
 import { cellId, drawingBindings, exportSource, withTooltip, type Binding, type BindingDocument } from './bind.js';
@@ -403,6 +406,45 @@ function titlePlace(b: Body): { spacing: Record<string, string | number>; offset
   } };
 }
 
+/**
+ * What the title of a frame holds on to when a person changes the width of the frame: 0.5 for the middle, 0 or 1 for the
+ * left or the right corner. It is the nearest of the three. A title beside a group port can stand at an end of its ledge,
+ * and a revision of the frame can leave a centred title a few px off the middle.
+ */
+function titleHold(b: Body, box: Rect): 0 | 0.5 | 1 {
+  const left = box.x - b.x, right = b.x + b.w - box.x - box.w;
+  return Math.abs(left - right) / 2 <= Math.min(left, right) ? 0.5 : left < right ? 0 : 1;
+}
+/** The margin in px of a centred frame title at each side: the room that the layout keeps at the ends of its ledge. */
+const titleMargin = 6;
+/** Where draw.io 33 puts a baseline, measured in the editor: the first one of a text at the top of a cell is
+ * `5 + font - 1` px below the top, and the last one of a text at the bottom is `1 + 2` px above the bottom. The 5 and
+ * the 1 are its base spacing. */
+const drawioText = { top: 5, bottom: 1, rise: (font: number) => font - 1, drop: 2 };
+
+/**
+ * The spacing of a frame title, which is the label of the frame. It hangs on the top or the bottom of the frame and on
+ * its middle or a corner (`titleHold`), so it stays in place when a person resizes the frame. draw.io cuts a spacing to
+ * whole px.
+ */
+function frameTitlePlace(b: Body): Record<string, string | number> {
+  const { box } = content(b), c = center(box), { baselines } = textLines(b.title, c.y, false);
+  const half = measureText(b.title.text, { fontSize: b.title.font, weight: b.title.weight }).width / 2, off = c.x - b.x - b.w / 2;
+  const vertical: Record<string, string | number> = c.y > b.y + b.h / 2
+    ? { verticalAlign: 'bottom', spacing: 0, spacingBottom: Math.round(b.y + b.h - baselines.at(-1)! - drawioText.bottom - drawioText.drop) }
+    : { verticalAlign: 'top', spacing: 0, spacingTop: Math.round(baselines[0]! - b.y - drawioText.top - drawioText.rise(b.title.font)) };
+  switch (titleHold(b, box)) {
+    case 0: return { align: 'left', ...vertical, spacingLeft: Math.round(c.x - half - b.x) };
+    case 1: return { align: 'right', ...vertical, spacingRight: Math.round(b.x + b.w - c.x - half) };
+    default: return { align: 'center', ...vertical, spacingLeft: titleMargin + Math.round(Math.max(0, 2 * off)), spacingRight: titleMargin + Math.round(Math.max(0, -2 * off)) };
+  }
+}
+
+/** The line that a link stores in draw.io: its drawn path with the true corners only. */
+function cornersOf(path: Point[]): Point[] {
+  return [path[0]!, ...bends(path), path.at(-1)!];
+}
+
 /** Position along a box side as a 0..1 fraction; float noise at the ends is removed. */
 function fraction(value: number, start: number, size: number): number {
   if (!size) return 0.5;
@@ -476,8 +518,6 @@ export function renderAutoDrawio(d: Drawing, theme: AutoTheme='auto', source?: B
   const busText = new Map(d.items.filter(b => b.mesh).map(b => [b.id,
     [b.title.text, ...b.mesh!.map(([id, from, to]) => `${bound.linkId(id)}: ${from} – ${to}`)].join('\n')]));
 
-  // Haloed titles paint after the edges that pass behind them (halo.ts).
-  const titles: string[] = [], holders = haloParents(d);
   for (const b of drawioOrder(d)) {
     const group = b.kind === 'group';
     if (b.mesh) {
@@ -498,8 +538,8 @@ export function renderAutoDrawio(d: Drawing, theme: AutoTheme='auto', source?: B
     // A node's label is its name. The further lines of its caption are a text cell of their own, as the contract says.
     const lines = measureText(b.title.text, { fontSize: b.title.font, weight: b.title.weight }).lines;
     const named = group || b.contentStyle ? lines.length : Math.min(lines.length, bound.nameLines(b) ?? lines.length);
-    const title = titlePlace(b);
-    cells.push(object(claim(id), b.duoId || b.titleHalo ? '' : lines.slice(0, named).join('\n'), attributes, {
+    const title: ReturnType<typeof titlePlace> = group ? { spacing: frameTitlePlace(b) } : titlePlace(b);
+    cells.push(object(claim(id), b.duoId ? '' : lines.slice(0, named).join('\n'), attributes, {
       vertex: 1, parent: parentOf(b.parent),
       style: style({
         ...fontStyle(b.title), ...title.spacing, fontColor: palette.title,
@@ -507,23 +547,15 @@ export function renderAutoDrawio(d: Drawing, theme: AutoTheme='auto', source?: B
         fillColor:face.fill,strokeColor:face.stroke,strokeWidth:face.width,
         ...(b.duoId ? {dashed:1,dashPattern:'5 3',fixDash:1} : {}),
         ...css(bodyPath(b)), ...css(bodyPath(b,true),true),
-        ...(group ? { container: 1, recursiveResize: 0, collapsible: 0 } : {}),
+        ...(group ? { container: 1, recursiveResize: 0, collapsible: 0, points: '[]' } : {}),
       }),
     }, rectGeometry(b, originOf(b.parent), title.offset)));
     const {box,tile,subtitle}=content(b);
-    // The halo is the fill of the group box, author style included.
-    const halo={fillColor:face.fill,...css(bodyPath(b))}.fillColor;
-    if(b.titleHalo && !b.duoId && b.title.text) {
-      titles.push(object(claim(cellId('groupTitle',b.id)),b.title.text,{'pg-kind':'group-title','pg-of':b.id},
-        {parent:id,vertex:1,style:style({...fontStyle(b.title),text:1,align:'center',verticalAlign:'middle',
-          spacing:0,strokeColor:'none',fontColor:palette.title,...css(bodyPath(b,true),true),fillColor:halo,...FIXED})},
-        rectGeometry(box,b)));
-    }
     if(b.duoId && b.title.text) {
-      (b.titleHalo ? titles : cells).push(object(claim(cellId('duoTitle',b.duoId)),b.title.text,{'pg-kind':'duo-title','pg-of':b.duoId},
+      const at={x:titleHold(b,box),y:center(box).y>b.y+b.h/2?1:0};
+      cells.push(object(claim(cellId('duoTitle',b.duoId)),b.title.text,{'pg-kind':'duo-title','pg-of':b.duoId},
         {parent:id,vertex:1,style:style({...fontStyle(b.title),text:1,align:'center',verticalAlign:'middle',
-          spacing:0,strokeColor:'none',fontColor:palette.title,...(b.titleHalo ? css(bodyPath(b,true),true) : {}),
-          fillColor:b.titleHalo?halo:'none',...FIXED})},rectGeometry(box,b)));
+          spacing:0,strokeColor:'none',fontColor:palette.title,fillColor:'none',...css(bodyPath(b,true),true),...FIXED,editable:undefined,part:1})},anchoredGeometry(box,b,at)));
     }
     if(b.description && subtitle) {
       cells.push(element('mxCell',{id:claim(cellId('nodeDescription',b.id)),value:b.description.text,vertex:1,parent:id,
@@ -595,11 +627,14 @@ export function renderAutoDrawio(d: Drawing, theme: AutoTheme='auto', source?: B
     ? { cell: itemCell(ix.items.get(t.owner)!), box: ix.items.get(t.owner)! as Rect, dot: Math.min(t.w, t.h), caption: t.label?.text }
     : { cell: portCell.get(t.id)!, box: t as Rect, dot: undefined, caption: undefined };
   const curves = palette.classic ? undefined : smoothCables(d), ends = frameEnds(d.items);
+  const paths = new Map([...drawnPaths(d)].map(([id, path]) => [id, cornersOf(path)]));
+  const parents = linkParents(d, paths), cornerSize = drawioCorners(d);
   for (const w of [...d.links].sort((a, b) => Number(a.primary) - Number(b.primary))) {
     const ink = palette.cable(w), dash = ink.dash === undefined ? undefined : dashList(ink.dash);
     const fromPin = ix.pins.get(w.from)!, toPin = ix.pins.get(w.to)!;
     const from = terminal(fromPin), to = terminal(toPin);
-    const path = visiblePath(curves?.get(w)?.waypoints ?? w.points, fromPin, toPin, w);
+    const path = paths.get(w.id)!, curve = curves?.get(w);
+    const arcSize = curve ? cornerSize(w, path, visiblePath(curve.waypoints, fromPin, toPin, w)) : 0;
     const first = path[0]!, last = path.at(-1)!;
     const pinned = (p: Point, box: Rect, prefix: 'exit' | 'entry') => {
       const [pin, far] = prefix === 'exit' ? [fromPin, toPin] : [toPin, fromPin];
@@ -608,10 +643,16 @@ export function renderAutoDrawio(d: Drawing, theme: AutoTheme='auto', source?: B
     };
     const marker = (dot: number | undefined, side: 'start' | 'end') => dot === undefined ? { [`${side}Arrow`]: 'none' }
       : { [`${side}Arrow`]: 'oval', [`${side}Fill`]: 1, [`${side}Size`]: dot };
+    /** A dot has the colour of its port, as in SVG. Without these keys it takes the colour of the link. */
+    const dotInk = (pin: Terminal, side: 'start' | 'end') => {
+      if (!isDot(pin)) return {};
+      const { fill, stroke } = palette.pin(pin, ix.items.get(pin.owner)!);
+      return { [`${side}FillColor`]: fill, [`${side}StrokeColor`]: stroke };
+    };
     const anchor = w.label && w.labelBox ? labelAnchor(path, center(w.labelBox)) : undefined;
     const area=labelArea(w);
     const rotated=anchor && area?.rotation;
-    const holder = holders.get(w.id) ?? undefined, origin = originOf(holder);
+    const holder = parents.get(w.id), origin = originOf(holder);
     const waypoints = path.slice(1, -1).map(p => element('mxPoint', { x: p.x - origin.x, y: p.y - origin.y })).join('');
     const children = (waypoints ? element('Array', { as: 'points' }, waypoints) : '')
       + (anchor && !rotated ? element('mxPoint', { x: anchor.offset.x, y: anchor.offset.y, as: 'offset' }) : '');
@@ -626,7 +667,8 @@ export function renderAutoDrawio(d: Drawing, theme: AutoTheme='auto', source?: B
       edge: 1, parent: parentOf(holder), source: from.cell, target: to.cell,
       style: style({
         ...(w.label ? fontStyle(w.label) : {}), fontColor: w.primary ? palette.title : palette.label, labelBackgroundColor: palette.chip,
-        edgeStyle: 'none', rounded: 0, ...marker(from.dot, 'start'), ...marker(to.dot, 'end'),
+        edgeStyle: 'none', ...(arcSize ? { rounded: 1, arcSize } : { rounded: 0 }),
+        ...marker(from.dot, 'start'), ...marker(to.dot, 'end'), ...dotInk(fromPin, 'start'), ...dotInk(toPin, 'end'),
         strokeColor: ink.stroke, strokeWidth: ink.width,
         ...(dash && dash !== 'none' ? { dashed: 1, dashPattern: dash, fixDash: 1 } : { dashed: 0 }),
         ...css(wirePath(w)), ...css(wirePath(w,true),true),
@@ -647,7 +689,7 @@ export function renderAutoDrawio(d: Drawing, theme: AutoTheme='auto', source?: B
     }
   }
 
-  cells.push(...titles, strip.drawio);
+  cells.push(strip.drawio);
   const model = element('mxGraphModel', {
     dx: 0, dy: 0, grid: 0, gridSize: 10, guides: 1, tooltips: 1, connect: 1, arrows: 0, fold: 1, page: 0,
     pageScale: 1, pageWidth: strip.canvas.w, pageHeight: strip.canvas.h, background: palette.background, math: 0, shadow: 0,
