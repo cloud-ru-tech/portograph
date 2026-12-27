@@ -388,6 +388,14 @@ describe('the end of a link on a port', () => {
 });
 
 describe('a file whose form does not fit its cells', () => {
+  it('finds the older form by its bus when a person changed another sign of the form', async () => {
+    const stem = 'test/fixtures/review-08/bus-check', s = await open(text(`${stem}.input.yaml`), text(`${stem}.layout.yaml`), (input, geometry, routes, options) => renderFormOne(input, geometry, routes, { ...options, legend: false }));
+    s.edit.style('x', { points: '[[0,0,0]]' });
+    const read = await importDrawio(s.input, s.edit.text().replace('pg-schema="1"', 'pg-schema="1" pg-form="2"'));
+    expect(read.reports).toEqual([expect.stringMatching(/^origin pg:root: /), expect.stringMatching(/^style x: points=/)]);
+    expect(read.layout).toBe(s.canonical);
+  });
+
   it('finds each form by its bus, in a file without a legend and a port', async () => {
     const stem = 'test/fixtures/review-08/bus-check', layout = text(`${stem}.layout.yaml`), input = parseInput(text(`${stem}.input.yaml`)), checked = checkLayoutText(input, layout).resolved!;
     const { geometry, routes } = await routeLayout(input, checked), options = { layout, legend: false };
