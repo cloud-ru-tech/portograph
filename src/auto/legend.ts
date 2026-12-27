@@ -6,6 +6,7 @@ import {wirePath, pinPath, type SvgAppearance, type cellAppearance} from './appe
  * returned canvas, which is the canvas of the drawing grown over the strip.
  */
 import { authorClass } from '../render/classes.js';
+import { PART } from '../render/drawio-cells.js';
 import { ICON_TILE, iconPath } from '../render/icons.js';
 import { profileIconStyle } from '../render/icon-stencil.js';
 import { NETWORK_LINK_CLASSES, NETWORK_NODE_CLASSES, NETWORK_PORT_ROLES, linkStyleClass, nodeClassStyle, washToken } from '../render/network-theme.js';
@@ -87,9 +88,6 @@ const dashes = (value: string | undefined): string | undefined =>
   value === undefined || value.trim() === 'none' ? undefined : value.trim().split(/[\s,]+/).filter(Boolean).join(' ');
 const style = (values: Record<string, string | number | undefined>): string =>
   Object.entries(values).filter(([, v]) => v !== undefined).map(([k, v]) => `${k}=${typeof v === 'number' ? num(v) : v}`).join(';') + ';';
-/** A swatch is a part of its row, and the row is a part of the legend: a drag moves the legend. A person can recolour it. */
-const PART = { movable: 0, resizable: 0, rotatable: 0, connectable: 0, part: 1 } as const;
-
 /** The icon a node shows: in a card tile, or above a stacked caption. */
 const shownIcon = (b: Body): string | undefined => b.cardIcon ?? b.stackedIcon;
 
@@ -249,6 +247,7 @@ function drawioEntry(entry: Placed, legend: Rect, palette: Paint, icons?:string,
     style: style({ dropTarget: 0, part: 1, fillColor: 'none', strokeColor: 'none', points: '[]', align: 'left', verticalAlign: 'middle', whiteSpace: 'nowrap',
       overflow: 'visible', html: 0, spacing: 0, spacingLeft: mark.w + LEGEND.swatchGap,
       fontFamily: FONT_FAMILY.split(',')[0]!, fontSize: LEGEND.fontSize, fontStyle: 0, fontColor: palette.title }) }, relative(row, legend))];
+  // A swatch is a part of its row, and the row is a part of the legend: a drag moves the legend. A person can recolour it.
   const swatch = (values: Record<string, string | number | undefined>) => cells.push(element('mxCell', {
     id: id('legendSwatch'), vertex: 1, parent: id('legendRow'), style: style({ ...values, ...custom, points: '[]', ...PART }) }, relative(mark, row)));
   const dashed = ink.dash === undefined ? {} : { dashed: 1, dashPattern: ink.dash, fixDash: 1 };
