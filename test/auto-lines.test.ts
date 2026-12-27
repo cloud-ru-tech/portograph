@@ -4,7 +4,7 @@ import { compose, enters } from '../src/auto/evaluate.js';
 import { center, placeScene } from '../src/auto/place.js';
 import type { Candidate, Refusal } from '../src/auto/ranking.js';
 import type { Body, Drawing, Face, Wire } from '../src/auto/types.js';
-import { drawioOrder, haloParent } from '../src/auto/halo.js';
+import { haloOrder, haloParent } from '../src/auto/halo.js';
 import { readFileSync } from 'node:fs';
 import { expect, it } from 'vitest';
 import { parse } from '../src/input.js';
@@ -150,7 +150,7 @@ it('finds a frame that can hold a chord below each haloed title, or none',()=>{
   expect(haloParent({items:[box('one',0,undefined,true),box('two',200,undefined,true)],links:[]},chord)).toBeNull();
   // A plain sibling paints first, so the haloed frame can hold the chord.
   expect(haloParent({items:[box('one',0,undefined,true),box('two',200)],links:[]},chord)).toBe('one');
-  expect(drawioOrder({items:[box('one',0,undefined,true),box('two',200)],links:[]}).map(b=>b.id)).toEqual(['two','one']);
+  expect(haloOrder({items:[box('one',0,undefined,true),box('two',200)],links:[]}).map(b=>b.id)).toEqual(['two','one']);
   expect(haloParent({items:[box('one',0),box('two',200)],links:[]},chord)).toBeUndefined();
   // A chord behind the title of one haloed frame that also enters a haloed
   // sibling frame: the sibling paints first, whatever the names and item order.
@@ -158,7 +158,7 @@ it('finds a frame that can hold a chord below each haloed title, or none',()=>{
   for(const [a,b] of [['alpha','mid'],['mid','zeta']] as const) {
     const items=[box(a,0,undefined,true),box(b,200,undefined,true)];
     for(const list of [items,[...items].reverse()]) {
-      expect(drawioOrder({items:list,links:[across]}).map(x=>x.id)).toEqual([a,b]);
+      expect(haloOrder({items:list,links:[across]}).map(x=>x.id)).toEqual([a,b]);
       expect(haloParent({items:list,links:[across]},across)).toBe(b);
     }
   }

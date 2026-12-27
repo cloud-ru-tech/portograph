@@ -25,7 +25,7 @@ const dot = (id: string, owner: string, side: Terminal['side'], at: Point, kind:
   ({ id, owner, side, kind, active: true, x: at.x - 3, y: at.y - 3, w: 6, h: 6 });
 const wire = (id: string, from: string, to: string, ...points: Point[]): Wire => ({ id, from, to, primary: false, points });
 
-interface Cell { id: string; label: string; parent: string; style: Record<string, string>; geometry: XmlElement; points: [number, number][] }
+interface Cell { id: string; label: string; parent: string; source: string; target: string; style: Record<string, string>; geometry: XmlElement; points: [number, number][] }
 function cells(xml: string): Map<string, Cell> {
   const doc = new DOMParser().parseFromString(xml, 'text/xml'), found = new Map<string, Cell>();
   for (const o of Array.from(doc.getElementsByTagName('object'))) {
@@ -33,6 +33,7 @@ function cells(xml: string): Map<string, Cell> {
     if (!geometry) continue;
     found.set(o.getAttribute('id')!, {
       id: o.getAttribute('id')!, label: o.getAttribute('label')!, parent: cell.getAttribute('parent')!, geometry,
+      source: cell.getAttribute('source') ?? '', target: cell.getAttribute('target') ?? '',
       style: Object.fromEntries(cell.getAttribute('style')!.split(';').filter(Boolean).map(s => s.split('=') as [string, string])),
       points: Array.from(geometry.getElementsByTagName('mxPoint')).filter(e => !e.hasAttribute('as'))
         .map(e => [Number(e.getAttribute('x')), Number(e.getAttribute('y'))]),
@@ -84,30 +85,69 @@ describe('the parent of a link in draw.io', () => {
     expect(link(all, 'outward').points).toEqual([[230, 110], [230, 270]]);
   });
 
-  it('is an ancestor when a frame that paints later would cover the line', () => {
-    // `wide` stands beside the rack and paints after it, because its id sorts later. The link of two rack members goes through it.
-    const d = site(wire('tour', 'a.e', 'b.e', p(140, 130), p(260, 130), p(260, 290), p(140, 290)));
-    d.items.push(box('wide', 'group', 220, 200, 70, 60, { parent: 'site' }));
-    expect(link(exported(d), 'tour').parent).toBe('pg-group~site');
-    // A frame that paints before the rack hides nothing: the link stays with its members.
-    d.items.at(-1)!.id = 'early';
-    expect(link(exported(d), 'tour').parent).toBe('pg-group~rack');
+  /** The frames of a file in the order in which draw.io paints them. */
+  const painted = (all: Map<string, Cell>, ...ids: string[]) => [...all.keys()].filter(id => ids.includes(id));
+
+  it('is that frame also when the line runs through a sibling: the sibling paints first, whatever its name', () => {
+    // `wide` and `early` stand beside the rack. The link of two rack members goes through them.
+    for (const name of ['wide', 'early']) {
+      const d = site(wire('tour', 'a.e', 'b.e', p(140, 130), p(260, 130), p(260, 290), p(140, 290)));
+      d.items.push(box(name, 'group', 220, 200, 70, 60, { parent: 'site' }));
+      const all = exported(d);
+      expect(link(all, 'tour').parent).toBe('pg-group~rack');
+      expect(painted(all, 'pg-group~rack', 'pg-group~' + name)).toEqual(['pg-group~' + name, 'pg-group~rack']);
+    }
   });
 
-  it('is an ancestor when a frame that paints later would cover the label, turned or not', () => {
-    // The line stays inside `g`. Its label stands beside the run and reaches into `z`, which paints after `g`.
+  it('is that frame also when the line runs through a body deep in the subtree of another frame', () => {
+    const d = site(wire('tour', 'a.e', 'b.e', p(140, 130), p(260, 130), p(260, 290), p(140, 290)));
+    d.items.push(box('wing', 'group', 210, 180, 100, 100, { parent: 'site' }), box('e', 'node', 230, 200, 60, 60, { parent: 'wing' }));
+    const all = exported(d);
+    expect(link(all, 'tour').parent).toBe('pg-group~rack');
+    expect(painted(all, 'pg-group~rack', 'pg-group~wing', 'pg-node~e')).toEqual(['pg-group~wing', 'pg-node~e', 'pg-group~rack']);
+  });
+
+  it('is that frame also when the label reaches into a sibling, turned or not', () => {
+    // The line stays inside `g`. Its label stands beside the run and reaches into `z`.
     const { drawing } = hiddenLabelSheet(), wire = drawing.links[0]!;
     expect(labelArea(wire)!.rotation).toBe(-90);
-    expect(link(exported(drawing), 'a->b').parent).toBe('pg-layer~diagram');
     // The same place with a horizontal label.
     const flat = structuredClone(drawing), box = flat.links[0]!;
     delete box.labelSegment;
     box.labelBox = { ...box.labelBox!, w: 26, h: 11 };
-    expect(link(exported(flat), 'a->b').parent).toBe('pg-layer~diagram');
-    // A label that stays in `g` keeps the link there.
-    for (const d of [structuredClone(drawing), structuredClone(flat)]) {
-      d.links[0]!.labelBox!.x = d.links[0]!.labelSegment === undefined ? 50 : 65;
-      expect(link(exported(d), 'a->b').parent).toBe('pg-group~g');
+    for (const d of [drawing, flat]) {
+      const all = exported(d);
+      expect(link(all, 'a->b').parent).toBe('pg-group~g');
+      expect(painted(all, 'pg-group~g', 'pg-group~z')).toEqual(['pg-group~z', 'pg-group~g']);
+    }
+  });
+
+  it('is an ancestor only when the orders contradict each other, for as few links as possible', () => {
+    // Two links of the rack go through `wide`, and one link of `wide` goes through the rack: one of the two frames paints last.
+    const d = site(
+      wire('tour', 'a.e', 'b.e', p(140, 130), p(260, 130), p(260, 290), p(140, 290)),
+      wire('trip', 'a.s', 'b.e', p(100, 160), p(100, 180), p(270, 180), p(270, 290), p(140, 290)),
+      wire('back', 'e.w', 'f.w', p(230, 160), p(190, 160), p(190, 230), p(230, 230)),
+    );
+    d.items.push(box('wide', 'group', 220, 120, 70, 150, { parent: 'site' }),
+      box('e', 'node', 230, 150, 40, 20, { parent: 'wide' }), box('f', 'node', 230, 220, 40, 20, { parent: 'wide' }));
+    d.pins.push(dot('e.w', 'e', 'W', p(230, 160)), dot('f.w', 'f', 'W', p(230, 230)));
+    const parents = (drawing: Drawing) => { const all = exported(drawing); return ['tour', 'trip', 'back'].map(id => link(all, id).parent); };
+    expect(parents(d)).toEqual(['pg-group~rack', 'pg-group~rack', 'pg-group~site']);
+    // The order of the lists in the drawing decides nothing (R3).
+    const turned = { ...d, items: [...d.items].reverse(), links: [...d.links].reverse(), pins: [...d.pins].reverse() };
+    expect(parents(turned)).toEqual(parents(d));
+    expect([...exported(turned).keys()].filter(id => /^pg-(group|node)~/.test(id))).toEqual([...exported(d).keys()].filter(id => /^pg-(group|node)~/.test(id)));
+  });
+
+  it('is the frame for each inner link of two frames with detours, with the full and the fast search', () => {
+    const doc = parse(readFileSync('goldens/synthetic/two-rank-rows-of-one-frame-are-ordered-together.yaml', 'utf8'));
+    for (const fast of [false, true]) {
+      const all = cells(renderAutoDrawio(autoLayout(doc, { fast }).recommended.drawing, 'auto', doc));
+      const inner = [...all.values()].filter(c => c.id.startsWith('pg-link~') && ['source', 'target'].every(end =>
+        all.get((all.get(c[end as 'source'])!.id.startsWith('pg-port~') ? all.get(c[end as 'source'])!.parent : c[end as 'source']))?.parent === 'pg-group~core'));
+      expect(inner).toHaveLength(19);
+      expect(inner.map(c => c.parent)).toEqual(Array(19).fill('pg-group~core'));
     }
   });
 

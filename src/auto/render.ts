@@ -26,8 +26,8 @@ import { NOTE_FONT } from './network.js';
 import { compactLabel, knownLabelStyle } from './port-label.js';
 import { cableWidth } from './strokes.js';
 import { keepsTurn, onFace } from './place.js';
-import { drawioOrder } from './halo.js';
-import { linkParents } from './link-parents.js';
+import { drawioTree } from './link-parents.js';
+import { fadedColour } from '../render/drawio-colour.js';
 import { drawioCorners, smoothCables, type SmoothPath } from './smooth.js';
 import { refuseMetaSelection, svgMeta, type MetaAttributes } from './svg-meta.js';
 import { isMeshTap } from './mesh.js';
@@ -414,13 +414,15 @@ function nodePlace(b: Body, named: number, pins: Iterable<Terminal>): { spacing:
     offset: sizedName(b) && b.title.text ? place.offset : undefined };
 }
 
-/** The caption of a mesh bus: middle-aligned, as the bar beside it is, and held at the left end, so a wider bus does not
- * push it into the bar. */
-function busTitlePlace(b: Body): Record<string, string | number> {
+/** The caption of a mesh bus: middle-aligned, as the bar beside it is, with each line centred as in the SVG. draw.io puts a
+ * text box of `labelWidth` at the left of the cell, and the offset moves the box in. So the box holds on to the left end, and
+ * a wider bus does not push the caption into the bar. */
+function busTitlePlace(b: Body): { spacing: Record<string, string | number>; offset: Point } {
   const c = center(b.titleBox), { baselines } = textLines(b.title, c.y, false);
-  const half = measureText(b.title.text, { fontSize: b.title.font, weight: b.title.weight }).width / 2;
-  return { align: 'left', verticalAlign: 'middle', spacing: 0,
-    ...namePlace(b.title.font, meanLine(baselines) - center(b).y, { left: c.x - half - b.x }, [0, 0]).spacing };
+  const width = Math.ceil(measureText(b.title.text, { fontSize: b.title.font, weight: b.title.weight }).width);
+  return { spacing: { align: 'center', verticalAlign: 'middle', spacing: 0, labelPosition: 'left', labelWidth: width,
+    ...namePlace(b.title.font, meanLine(baselines) - center(b).y, { aside: 0 }, [0, 0]).spacing },
+    offset: { x: c.x - b.x + width / 2, y: 0 } };
 }
 
 /**
@@ -532,16 +534,16 @@ export function renderAutoDrawio(d: Drawing, theme: AutoTheme='auto', source?: B
   const busText = new Map(d.items.filter(b => b.mesh).map(b => [b.id,
     [b.title.text, ...b.mesh!.map(([id, from, to]) => `${bound.linkId(id)}: ${from} – ${to}`)].join('\n')]));
 
-  const order = drawioOrder(d);
+  const paths = storedLines(d, ix.pins), { order, parents } = drawioTree(d, paths);
   for (const b of order) {
     const group = b.kind === 'group';
     if (b.mesh) {
-      const parent = claim(itemCell(b)), tip = withTooltip({}, busText.get(b.id));
+      const parent = claim(itemCell(b)), tip = withTooltip({}, busText.get(b.id)), caption = busTitlePlace(b);
       cells.push(object(parent, b.title.text, tip, {
         vertex:1, parent:parentOf(b.parent),
-        style:style({...fontStyle(b.title),...busTitlePlace(b),fontColor:palette.mesh,fillColor:'none',
+        style:style({...fontStyle(b.title),...caption.spacing,fontColor:palette.mesh,fillColor:'none',
           strokeColor:'none',dropTarget:0,collapsible:0,points:'[]'}),
-      },rectGeometry(b,originOf(b.parent))));
+      },rectGeometry(b,originOf(b.parent),caption.offset)));
       meshParts(b,d.pins).forEach((r,i) => {
         // The bar hangs on the middle line, and a tooth on the fraction of the bus where its tap ends. When a person
         // changes the size of the bus, draw.io scales only the length of a piece: `resizeWidth` or `resizeHeight` names it.
@@ -655,8 +657,12 @@ export function renderAutoDrawio(d: Drawing, theme: AutoTheme='auto', source?: B
   const terminal = (t: Terminal) => isDot(t)
     ? { cell: itemCell(ix.items.get(t.owner)!), box: ix.items.get(t.owner)! as Rect, dot: Math.min(t.w, t.h), caption: t.label?.text }
     : { cell: portCell.get(t.id)!, box: t as Rect, dot: undefined, caption: undefined };
-  const curves = palette.classic ? undefined : smoothCables(d), ends = frameEnds(d.items);
-  const paths = storedLines(d, ix.pins), parents = linkParents(d, paths, order), cornerSize = drawioCorners(d);
+  /** The paint of a link label. An author's opacity fades its glyphs and not its chip, as in the SVG. */
+  const labelPaint = (w: Wire) => {
+    const { textOpacity = 100, fontColor = w.primary ? palette.title : palette.label } = css(wirePath(w, true), true);
+    return { fontColor: fadedColour(String(fontColor), Number(textOpacity) / 100), labelBackgroundColor: palette.chip };
+  };
+  const curves = palette.classic ? undefined : smoothCables(d), ends = frameEnds(d.items), cornerSize = drawioCorners(d);
   for (const w of [...d.links].sort((a, b) => Number(a.primary) - Number(b.primary))) {
     const ink = palette.cable(w), dash = ink.dash === undefined ? undefined : dashList(ink.dash);
     const fromPin = ix.pins.get(w.from)!, toPin = ix.pins.get(w.to)!;
@@ -690,17 +696,17 @@ export function renderAutoDrawio(d: Drawing, theme: AutoTheme='auto', source?: B
     const id = link?.cell ?? cellId('busStub', w.id);
     // Text the link carries and no cell draws: a label with no measured place, and the caption of a dot it ends on.
     const hidden = [anchor ? undefined : w.label?.text, from.caption, to.caption].filter(line => line !== undefined).join('\n');
-    // A link with no class has the tag `default`, the word of its legend row (`line:default`).
+    // A link with no class to write has the tag `default`, so a person can select and hide these links as one set.
     const attributes = link ? withTooltip(withTags(link.attributes, 'default'), hidden) : withTooltip({}, busText.get(bus!.id));
     cells.push(object(claim(id), anchor && !rotated ? w.label!.text : '', attributes, {
       edge: 1, parent: parentOf(holder), source: from.cell, target: to.cell,
       style: style({
-        ...(w.label ? fontStyle(w.label) : {}), fontColor: w.primary ? palette.title : palette.label, labelBackgroundColor: palette.chip,
+        ...(w.label ? fontStyle(w.label) : {}), ...labelPaint(w),
         edgeStyle: 'none', ...(arcSize ? { rounded: 1, arcSize } : { rounded: 0 }),
         ...marker(from.dot, 'start'), ...marker(to.dot, 'end'), ...dotInk(fromPin, 'start'), ...dotInk(toPin, 'end'),
         strokeColor: ink.stroke, strokeWidth: ink.width,
         ...(dash && dash !== 'none' ? { dashed: 1, dashPattern: dash, fixDash: 1 } : { dashed: 0 }),
-        ...css(wirePath(w)), ...css(wirePath(w,true),true),
+        ...css(wirePath(w)),
         ...pinned(first, from.box, 'exit'), ...pinned(last, to.box, 'entry'),
       }),
     }, element('mxGeometry', { x: rotated ? 0 : anchor?.relative ?? 0, y: 0, relative: 1, as: 'geometry' }, children)));
@@ -712,8 +718,8 @@ export function renderAutoDrawio(d: Drawing, theme: AutoTheme='auto', source?: B
       cells.push(object(claim(cellId('linkLabel',owner)),w.label.text,linkLabelBinding(owner),{
         vertex:1, parent:id, connectable:0,
         style:style({...fontStyle(w.label),shape:'rectangle',
-          rotation:area.rotation,labelBackgroundColor:palette.chip,fillColor:'none',strokeColor:'none',align:'center',verticalAlign:'middle',
-          spacing:0,fontColor:w.primary?palette.title:palette.label,...css(wirePath(w,true),true)}),
+          rotation:area.rotation,...labelPaint(w),fillColor:'none',strokeColor:'none',align:'center',verticalAlign:'middle',
+          spacing:0}),
       },element('mxGeometry',{x:anchor.relative,y:0,width:area.w,height:area.h,relative:1,as:'geometry'},
         element('mxPoint',{x:anchor.offset.x-area.w/2,y:anchor.offset.y-area.h/2,as:'offset'}))));
     }

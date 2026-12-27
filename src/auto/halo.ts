@@ -8,13 +8,14 @@ import { enters } from './evaluate.js';
 // title only where one paint order of nested frames can show every frame it
 // enters below it and every title above it. The rule decides which drawings
 // are valid, so it stays as it is, also without a halo in draw.io.
-// `drawioOrder` is the order in which the draw.io export writes the bodies,
-// and `bodySpans` says what paints after what (`link-parents.ts`).
+// `haloOrder` is that paint order, and `bodySpans` says what paints after
+// what in an order. The draw.io export starts from the same order and moves
+// a sibling only for the links it would hide (`link-parents.ts`).
 
 const segment=(a:Point,b:Point)=>({a,b,minX:Math.min(a.x,b.x),minY:Math.min(a.y,b.y),maxX:Math.max(a.x,b.x),maxY:Math.max(a.y,b.y)});
 
 /**
- * The draw.io body order, a preorder of the group tree: each parent before
+ * The paint order that `haloParent` reads, a preorder of the group tree: each parent before
  * its children. Among siblings, groups without a haloed title first, then
  * nodes, then the subtrees that hold a haloed title, so a chord held by
  * such a subtree (`haloParent`) paints over the root nodes it ends on. A chord
@@ -23,7 +24,7 @@ const segment=(a:Point,b:Point)=>({a,b,minX:Math.min(a.x,b.x),minY:Math.min(a.y,
  * subtree comes first. Last tie-break: the id (R3). The order depends on
  * the drawing, never on the order of `items` or `links`.
  */
-export function drawioOrder(d:Pick<Drawing,'items'|'links'>):Body[] {
+export function haloOrder(d:Pick<Drawing,'items'|'links'>):Body[] {
   const items=new Map(d.items.map(b=>[b.id,b]));
   const halo=new Set<string>();
   const path=(b:Body)=>{
@@ -80,8 +81,8 @@ export function drawioOrder(d:Pick<Drawing,'items'|'links'>):Body[] {
   return out;
 }
 
-/** Preorder start and subtree end of each body in the draw.io model. `bodies` is `drawioOrder(d)`. */
-export function bodySpans(d:Pick<Drawing,'items'|'links'>,bodies=drawioOrder(d)) {
+/** Preorder start and subtree end of each body in the preorder `bodies`. */
+export function bodySpans(d:Pick<Drawing,'items'|'links'>,bodies=haloOrder(d)) {
   const children=new Map<string|undefined,Body[]>();
   for(const b of bodies) {
     if(!children.has(b.parent)) children.set(b.parent,[]);

@@ -145,8 +145,9 @@ in the `classic` theme. So a corner can differ from the SVG, but the route and t
 
 The `parent` of a link is the nearest group or duo that holds both ends: an end on a frame is inside it when the other end is inside too.
 A link from a node to itself is a child of that node. A link whose line runs outside the frame of its two ends is still a child of that frame,
-so its bends move, copy and fold with the frame. The parent is a cell further out only when a frame that draw.io paints later would hide the line
-or its label, and the layer when no group or duo holds both ends. The taps of a mesh bus follow the same rule.
+so its bends move, copy and fold with the frame. When the line or its label runs through a frame beside it, the file has that frame first,
+so draw.io paints the link over it. The parent is a cell further out only when two frames each have such a link through the other, and the
+layer when no group or duo holds both ends. The taps of a mesh bus follow the same rule.
 The waypoints are relative to the origin of that parent. To get sheet coordinates, add the positions of all parents.
 
 ### 3.1 Labels
@@ -265,8 +266,8 @@ Rules:
   and a value of another type, for a document that did not come from the parser.
 - The `pg-` attributes come first. The meta attributes come after them, in sorted key order.
 - The automatic export also writes `tags`, which the *Tags* dialog of draw.io lists, selects and hides. On a node or a link it is
-  the value of `pg-class`. A link with no `pg-class` has `tags="default"`, as its legend row has `line:default`. A node with no
-  `pg-class` has none. An author's `tags` key, in any letter case, replaces it. Read the class from `pg-class`: a person can change the tags.
+  the value of `pg-class`. A link with no `pg-class` has `tags="default"`, whatever its legend row is. A node with no
+  `pg-class` has none. An author's `tags` key, in any letter case, replaces it, but draw.io reads only the lower-case `tags`. Read the class from `pg-class`: a person can change the tags.
 - `tooltip` and `link` are not reserved. draw.io shows `tooltip` when the pointer is on the cell
   and makes the cell a hyperlink with `link`. Use an HTTP, HTTPS, mailto or `#fragment` destination without whitespace or control characters.
 - The export also writes generated text into `tooltip`, as the SVG writes it in `<title>`: the
@@ -353,11 +354,15 @@ These cells have no binding attributes:
 A visible automatic legend is the group `pg-legend`: a drag of any part of it moves all of it. Each label uses `pg-legendRow~<key>` with a child `pg-legendSwatch~<key>`. The key starts with `symbol:`, `port:` or `line:`. These cells have no `pg-kind`. Omit the legend with `--no-legend`.
 
 A decoration (a mark, a piece of a bus) is locked to its owner: no move, edit or connect on its own, and no resize of a mark. A drag
-of a piece moves the bus. When a person changes the size of the bus, the lengths of its pieces change with it, and each tap keeps its place on the bus.
+of a piece moves the bus. When a person drags a handle of the bus, the lengths of its pieces change with it, and each tap keeps its place on the bus. A resize
+that leaves the children as they are, for example with Alt, can separate the pieces.
 A node description and a node icon do not move, resize or take a connector on their own, and a person can edit their text and
 colour. A drag that draw.io takes as a move, on one of them or on a mark, moves the node. Near a connection point of the
 node, for example on a mark at its edge, a drag can start a new link instead. A reader can ignore a decoration with no
 `pg-kind`.
+
+A person can fold a group frame. draw.io draws the fold icon 12 px wide on the screen at each zoom, so the icon can cover the title or a
+port near the top left corner of the frame: at a low zoom on many sheets, and also at 100 % on a sheet such as `group-port-binding`.
 
 Known difference: draw.io draws plain text at its own line pitch, `round(size × 1.2)`, and has no
 style to change it. When the measured pitch of a multi-line label differs,

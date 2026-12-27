@@ -1,6 +1,6 @@
 /**
  * A test helper: a valid saved drawing of two frames side by side. The link of two members of `g` runs near the right side
- * of `g`, and its turned label stands in `z`, the frame that draw.io paints after `g`. No layout of the engine gives it.
+ * of `g`, and its turned label stands in `z`, the frame beside it. No layout of the engine gives it.
  */
 import { autoLayout, evaluate, makeNetwork } from '../src/auto/index.js';
 import { parse } from '../src/input.js';

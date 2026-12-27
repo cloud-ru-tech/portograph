@@ -144,16 +144,35 @@ describe('a mesh bus in draw.io', () => {
     stored.forEach((piece, i) => piece.forEach((v, k) => expect(v).toBeCloseTo(drawn[i]![k]!, 3)));
   });
 
-  it('has its caption where the SVG has it, held at the left end beside the bar', () => {
-    const g = elements(read(renderAutoSvg(mesh.drawing, 'light', {}, mesh.doc)), 'g').find(e => e.getAttribute('data-pg-kind') === 'bus')!;
-    const line = elements(g, 'tspan')[0] ?? elements(g, 'text')[0]!, body = mesh.drawing.items.find(b => b.mesh)!;
-    const size = Number(bus.style.fontSize), n = (key: string) => Number(bus.style[key] ?? 0);
-    expect(bus.style).toMatchObject({ align: 'left', verticalAlign: 'middle' });
-    const painted = bus.geometry.h / 2 + edgeText.centred(size) + (n('spacingTop') - n('spacingBottom')) / 2;
-    expect(Math.abs(painted - (Number(line.getAttribute('y')) - body.y))).toBeLessThanOrEqual(0.5);
-    // The text ends before the bar begins.
-    expect(n('spacingLeft')).toBeGreaterThanOrEqual(0);
-    expect(n('spacingLeft') + body.title.w).toBeLessThanOrEqual(bar!.geometry.x * bus.geometry.w + bar!.geometry.offset.x);
+  it('has each line of its caption centred where the SVG has it, in a box of its own at the left end', () => {
+    // Three members with one two-line label: the caption has a short line above a longer one.
+    const two = sheet(`groups: {hall: {}}
+nodes: {a: {group: hall}, b: {group: hall}, c: {group: hall}}
+links: [${['a, b', 'b, c', 'a, c'].map(ends => `[${ends}, {class: sync, label: "X\\nSecond line"}]`).join(', ')}]
+`);
+    for (const s of [mesh, two]) {
+      const cell = s.cells.find(c => /^pg-bus~[^~]*$/.test(c.id))!, body = s.drawing.items.find(b => b.mesh)!;
+      const g = elements(read(renderAutoSvg(s.drawing, 'light', {}, s.doc)), 'g').find(e => e.getAttribute('data-pg-kind') === 'bus')!;
+      const spans = elements(g, 'tspan'), lines = spans.length ? spans : elements(g, 'text');
+      expect(lines).toHaveLength(cell.label.split('\n').length);
+      const size = Number(cell.style.fontSize), n = (key: string) => Number(cell.style[key] ?? 0);
+      // draw.io puts a text box of `labelWidth` at the left of the cell. The offset moves it in, and no width of the bus is in that sum.
+      expect(cell.style).toMatchObject({ labelPosition: 'left', align: 'center', verticalAlign: 'middle' });
+      const width = n('labelWidth'), left = cell.geometry.offset.x - width;
+      const middle = left + width / 2 + (n('spacingLeft') - n('spacingRight')) / 2;
+      for (const line of lines) {
+        const x = line.getAttribute('x') ?? elements(g, 'text')[0]!.getAttribute('x');
+        expect(Math.abs(middle - (Number(x) - body.x))).toBeLessThanOrEqual(0.5);
+      }
+      const ys = lines.map(line => Number(line.getAttribute('y')) - body.y), mean = ys.reduce((a, y) => a + y, 0) / ys.length;
+      const drawn = cell.geometry.h / 2 + edgeText.centred(size) + (n('spacingTop') - n('spacingBottom')) / 2 + cell.geometry.offset.y;
+      expect(Math.abs(drawn - mean)).toBeLessThanOrEqual(0.5);
+      // The box holds the widest line, and ends before the bar begins.
+      const first = s.cells.find(c => c.id === cell.id + '~0')!;
+      expect(left).toBeGreaterThanOrEqual(0);
+      expect(left + width).toBeLessThanOrEqual(first.geometry.x * cell.geometry.w + first.geometry.offset.x);
+    }
+    expect(two.cells.find(c => /^pg-bus~[^~]*$/.test(c.id))!.label).toContain('X\nSecond line');
   });
 });
 
@@ -169,5 +188,29 @@ describe('a turned link label in draw.io', () => {
       const link = turned.edges.find(e => e.id === chip.parent)!;
       expect(chip.style.labelBackgroundColor).toBe(link.style.labelBackgroundColor);
     }
+  });
+
+  it('fades only its glyphs with an opacity of the author, turned or flat: the chip stays opaque, as in the SVG', () => {
+    const text = fixture('a-vertical-link-label-reads-bottom-to-top');
+    const fontColor = (rule: string, theme: 'auto' | 'dark' = 'auto') => {
+      const doc = parse(text + `css: ".link-label { ${rule} }"\n`), drawing = autoLayout(doc, { fast: true }).recommended.drawing;
+      const flat = structuredClone(drawing);
+      for (const w of flat.links) delete w.labelSegment;
+      const label = ofKind(vertices(renderAutoDrawio(drawing, theme, doc)), 'link-label')[0]!;
+      const edge = drawioCells(renderAutoDrawio(flat, theme, doc), 'edge').find(c => c.label === label.label)!;
+      for (const { style } of [label, edge]) {
+        expect(style).not.toHaveProperty('textOpacity');
+        expect(style.labelBackgroundColor).toMatch(/^light-dark\(#[0-9a-f]{6},#[0-9a-f]{6}\)$/);
+      }
+      expect(edge.style.fontColor).toBe(label.style.fontColor);
+      return label.style.fontColor!;
+    };
+    expect(fontColor('fill: #cc1133; opacity: 0.3;')).toBe('light-dark(#cc11334d,#cc11334d)');
+    expect(fontColor('fill: #cc1133; fill-opacity: 0.5; opacity: 0.5;')).toBe('light-dark(#cc113340,#cc113340)');
+    expect(fontColor('fill: #cc1133;')).toBe('light-dark(#cc1133,#cc1133)');
+    // The colour of the theme, with the opacity in both modes.
+    const plain = fontColor('font-weight: 400;');
+    expect(fontColor('opacity: 0.3;')).toBe(plain.replace(/#[0-9a-f]{6}/g, '$&4d'));
+    expect(fontColor('opacity: 0.3;', 'dark')).toMatch(/^light-dark\((#[0-9a-f]{6}4d),\1\)$/);
   });
 });
