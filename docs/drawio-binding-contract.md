@@ -264,6 +264,9 @@ Rules:
   `pg-`, and all keys that start with `xml`. The parser refuses them. The export refuses them also,
   and a value of another type, for a document that did not come from the parser.
 - The `pg-` attributes come first. The meta attributes come after them, in sorted key order.
+- The automatic export also writes `tags`, which the *Tags* dialog of draw.io lists, selects and hides. On a node or a link it is
+  the value of `pg-class`. A link with no `pg-class` has `tags="default"`, as its legend row has `line:default`. A node with no
+  `pg-class` has none. An author's `tags` key, in any letter case, replaces it. Read the class from `pg-class`: a person can change the tags.
 - `tooltip` and `link` are not reserved. draw.io shows `tooltip` when the pointer is on the cell
   and makes the cell a hyperlink with `link`. Use an HTTP, HTTPS, mailto or `#fragment` destination without whitespace or control characters.
 - The export also writes generated text into `tooltip`, as the SVG writes it in `<title>`: the
@@ -347,9 +350,10 @@ These cells have no binding attributes:
 - marks (section 3.4), node descriptions and the sheet title (`pg-title`),
 - the layer (`pg-layer~diagram`).
 
-A visible automatic legend has the container `pg-legend`. Each label uses `pg-legendRow~<key>` with a child `pg-legendSwatch~<key>`. The key starts with `symbol:`, `port:` or `line:`. These cells have no `pg-kind`. Omit the legend with `--no-legend`.
+A visible automatic legend is the group `pg-legend`: a drag of any part of it moves all of it. Each label uses `pg-legendRow~<key>` with a child `pg-legendSwatch~<key>`. The key starts with `symbol:`, `port:` or `line:`. These cells have no `pg-kind`. Omit the legend with `--no-legend`.
 
-A decoration (a mark, a bar of a bus) is locked to its owner: no move, resize, edit or connect on its own.
+A decoration (a mark, a piece of a bus) is locked to its owner: no move, edit or connect on its own, and no resize of a mark. A drag
+of a piece moves the bus. When a person changes the size of the bus, the lengths of its pieces change with it, and each tap keeps its place on the bus.
 A node description and a node icon do not move, resize or take a connector on their own, and a person can edit their text and
 colour. A drag that draw.io takes as a move, on one of them or on a mark, moves the node. Near a connection point of the
 node, for example on a mark at its edge, a drag can start a new link instead. A reader can ignore a decoration with no

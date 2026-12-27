@@ -32,7 +32,7 @@ import { drawioCorners, smoothCables, type SmoothPath } from './smooth.js';
 import { refuseMetaSelection, svgMeta, type MetaAttributes } from './svg-meta.js';
 import { isMeshTap } from './mesh.js';
 import { cellId, drawingBindings, exportSource, withTooltip, type Binding, type BindingDocument } from './bind.js';
-import { linkLabelBinding } from '../drawio-binding.js';
+import { linkLabelBinding, withTags } from '../drawio-binding.js';
 
 /** Tolerance in pixels for the geometric contract checks. */
 const EPSILON = 0.5;
@@ -414,13 +414,13 @@ function nodePlace(b: Body, named: number, pins: Iterable<Terminal>): { spacing:
     offset: sizedName(b) && b.title.text ? place.offset : undefined };
 }
 
-/** The caption of a mesh bus: centred over the title box, top-aligned at its first line. */
+/** The caption of a mesh bus: middle-aligned, as the bar beside it is, and held at the left end, so a wider bus does not
+ * push it into the bar. */
 function busTitlePlace(b: Body): Record<string, string | number> {
-  const {box}=content(b), lines = measureText(b.title.text, { fontSize: b.title.font, weight: b.title.weight }).lines.length;
-  return { align: 'center', verticalAlign: 'top', spacing: 0,
-    spacingTop: box.y - b.y + (box.h - b.title.lineHeight * Math.max(1, lines)) / 2,
-    spacingLeft: box.x - b.x, spacingRight: b.x + b.w - b.titleBox.x - b.titleBox.w,
-  };
+  const c = center(b.titleBox), { baselines } = textLines(b.title, c.y, false);
+  const half = measureText(b.title.text, { fontSize: b.title.font, weight: b.title.weight }).width / 2;
+  return { align: 'left', verticalAlign: 'middle', spacing: 0,
+    ...namePlace(b.title.font, meanLine(baselines) - center(b).y, { left: c.x - half - b.x }, [0, 0]).spacing };
 }
 
 /**
@@ -540,11 +540,15 @@ export function renderAutoDrawio(d: Drawing, theme: AutoTheme='auto', source?: B
       cells.push(object(parent, b.title.text, tip, {
         vertex:1, parent:parentOf(b.parent),
         style:style({...fontStyle(b.title),...busTitlePlace(b),fontColor:palette.mesh,fillColor:'none',
-          strokeColor:'none',container:1,collapsible:0}),
+          strokeColor:'none',dropTarget:0,collapsible:0,points:'[]'}),
       },rectGeometry(b,originOf(b.parent))));
       meshParts(b,d.pins).forEach((r,i) => {
+        // The bar hangs on the middle line, and a tooth on the fraction of the bus where its tap ends. When a person
+        // changes the size of the bus, draw.io scales only the length of a piece: `resizeWidth` or `resizeHeight` names it.
+        const c = center(r), [at, along] = i === 0 ? [{ x: r.x, y: c.y }, 'resizeWidth'] : [{ x: c.x, y: r.y }, 'resizeHeight'];
         cells.push(object(claim(cellId('bus',b.id,String(i))), '', tip, {vertex:1,parent,
-          style:style({fillColor:palette.mesh,strokeColor:'none',...FIXED})},rectGeometry(r,b)));
+          style:style({fillColor:palette.mesh,strokeColor:'none',...FIXED,part:1,resizable:undefined,[along]:1})},
+          anchoredGeometry(r,b,{x:fraction(at.x,b.x,b.w),y:fraction(at.y,b.y,b.h)})));
       });
       continue;
     }
@@ -554,7 +558,7 @@ export function renderAutoDrawio(d: Drawing, theme: AutoTheme='auto', source?: B
     const lines = measureText(b.title.text, { fontSize: b.title.font, weight: b.title.weight }).lines;
     const named = group || b.contentStyle ? lines.length : Math.min(lines.length, bound.nameLines(b) ?? lines.length);
     const title: ReturnType<typeof nodePlace> = group ? { spacing: frameTitlePlace(b) } : nodePlace(b, named, ix.pins.values());
-    cells.push(object(claim(id), b.duoId ? '' : lines.slice(0, named).join('\n'), attributes, {
+    cells.push(object(claim(id), b.duoId ? '' : lines.slice(0, named).join('\n'), group ? attributes : withTags(attributes), {
       vertex: 1, parent: parentOf(b.parent),
       style: style({
         ...fontStyle(b.title), ...title.spacing, fontColor: palette.title,
@@ -562,9 +566,11 @@ export function renderAutoDrawio(d: Drawing, theme: AutoTheme='auto', source?: B
         fillColor:face.fill,strokeColor:face.stroke,strokeWidth:face.width,
         ...(b.duoId ? {dashed:1,dashPattern:'5 3',fixDash:1} : {}),
         ...css(bodyPath(b)), ...css(bodyPath(b,true),true),
-        // A frame has no connection points of its own. A node takes no drop, so a node or a shape dropped on it goes into
-        // the frame. Its `shape` is what a pill names in `targetShapes`: a pill that a person drags inside its node stays there.
-        ...(group ? { container: 1, recursiveResize: 0, collapsible: 0, points: '[]' } : { dropTarget: 0, shape: 'rectangle' }),
+        // A group folds, and draw.io sizes the folded frame to its title. A duo does not: its title is a child cell, which a
+        // fold would hide. A frame has no connection points of its own. A node takes no drop, so a node or a shape dropped
+        // on it goes into the frame. Its `shape` is what a pill names in `targetShapes`: a pill that a person drags inside
+        // its node stays there.
+        ...(group ? { container: 1, recursiveResize: 0, collapsible: b.duoId ? 0 : 1, points: '[]' } : { dropTarget: 0, shape: 'rectangle' }),
       }),
     }, rectGeometry(b, originOf(b.parent), title.offset)));
     const {box,tile,subtitle}=content(b);
@@ -684,7 +690,8 @@ export function renderAutoDrawio(d: Drawing, theme: AutoTheme='auto', source?: B
     const id = link?.cell ?? cellId('busStub', w.id);
     // Text the link carries and no cell draws: a label with no measured place, and the caption of a dot it ends on.
     const hidden = [anchor ? undefined : w.label?.text, from.caption, to.caption].filter(line => line !== undefined).join('\n');
-    const attributes = link ? withTooltip(link.attributes, hidden) : withTooltip({}, busText.get(bus!.id));
+    // A link with no class has the tag `default`, the word of its legend row (`line:default`).
+    const attributes = link ? withTooltip(withTags(link.attributes, 'default'), hidden) : withTooltip({}, busText.get(bus!.id));
     cells.push(object(claim(id), anchor && !rotated ? w.label!.text : '', attributes, {
       edge: 1, parent: parentOf(holder), source: from.cell, target: to.cell,
       style: style({
@@ -698,13 +705,14 @@ export function renderAutoDrawio(d: Drawing, theme: AutoTheme='auto', source?: B
       }),
     }, element('mxGeometry', { x: rotated ? 0 : anchor?.relative ?? 0, y: 0, relative: 1, as: 'geometry' }, children)));
     // draw.io does not rotate an edge's own text. A relative child
-    // stays editable and follows the cable when an endpoint moves.
+    // stays editable and follows the cable when an endpoint moves. Its chip is the background of the text, as on an edge,
+    // so the chip fits a new text and stays centred. A filled box keeps its old size.
     if (rotated && area && anchor && w.label && link) {
       const owner=link.attributes['pg-id']!;
       cells.push(object(claim(cellId('linkLabel',owner)),w.label.text,linkLabelBinding(owner),{
         vertex:1, parent:id, connectable:0,
-        style:style({...fontStyle(w.label),shape:'rectangle',rounded:1,absoluteArcSize:1,arcSize:4,
-          rotation:area.rotation,fillColor:palette.chip,strokeColor:'none',align:'center',verticalAlign:'middle',
+        style:style({...fontStyle(w.label),shape:'rectangle',
+          rotation:area.rotation,labelBackgroundColor:palette.chip,fillColor:'none',strokeColor:'none',align:'center',verticalAlign:'middle',
           spacing:0,fontColor:w.primary?palette.title:palette.label,...css(wirePath(w,true),true)}),
       },element('mxGeometry',{x:anchor.relative,y:0,width:area.w,height:area.h,relative:1,as:'geometry'},
         element('mxPoint',{x:anchor.offset.x-area.w/2,y:anchor.offset.y-area.h/2,as:'offset'}))));
