@@ -34,8 +34,8 @@ A name below 11 px keeps the height of the 11 px name, so its node is never smal
 The lines of each name, of any size, stand one measured line apart. The ink of every glyph in the table is inside
 the ascent and the descent, so two lines do not touch in the SVG and the PNG. The check refuses a smaller step.
 draw.io paints plain text with its own step, `round(1.2 × size)`, and has no style for another one. That step is up to
-2 px smaller. For a name with an authored size the draw.io export puts the middle of the lines at the middle of the
-SVG lines (`src/render/port-text.ts`). One line is then at most 0.5 px off. In a name of `n` lines, a line is at most
+2 px smaller. For a node name, and for a port name with an authored size, the draw.io export puts the middle of the lines
+at the middle of the SVG lines (`src/render/port-text.ts`). One line is then at most 0.5 px off. In a name of `n` lines, a line is at most
 `0.5 px + (n − 1) / 2 × (measured step − draw.io step)` off, and in draw.io two lines can touch, for example `g` above `Ù`.
 
 Automatic port labels use 9 px regular Verdana by default. A one-line pill is 11 px high, with 3 px

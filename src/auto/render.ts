@@ -345,6 +345,8 @@ const style = (values: Record<string, string | number | undefined>) =>
 const fontStyle = (c: Caption) => ({ fontFamily: FONT_FAMILY.split(',')[0]!, fontSize: c.font, fontStyle: c.weight === 700 ? 1 : 0, html: 0, whiteSpace: 'nowrap' });
 /** A generated part belongs to its owner: it does not move, resize, rotate, take text or take a connector on its own. */
 const FIXED = { movable: 0, resizable: 0, rotatable: 0, editable: 0, connectable: 0 } as const;
+/** An icon or a description of a node: `part` makes a drag on it move the node. A person can edit and recolour it. */
+const PART = { ...FIXED, editable: undefined, part: 1 } as const;
 
 /**
  * A cell with attributes: an `<object>` holds the id, the label and the attributes, around an `<mxCell>` that holds the
@@ -386,17 +388,34 @@ function portAnchor(t: Terminal, owner: Rect): Point {
 /** The mean of the baselines of a text: the middle of its lines. */
 const meanLine = (baselines: number[]) => (baselines[0]! + baselines.at(-1)!) / 2;
 
-/** Text placement inside a box: centred over the title box, top-aligned at its first line. The name of a node with an
- * authored size also has an offset, so that the middle of its lines stands where the SVG has it. */
+/** What the pills of the left and the right face of a node take inside it, and a 2 px gap; 4 px on a side with none. */
+function pillRoom(b: Body, pins: Iterable<Terminal>): [left: number, right: number] {
+  let left = 4, right = 4;
+  for (const t of pins) {
+    if (t.owner !== b.id || isDot(t)) continue;
+    if (t.side === 'W') left = Math.max(left, Math.ceil(t.x + t.w - b.x + 2));
+    if (t.side === 'E') right = Math.max(right, Math.ceil(b.x + b.w - t.x + 2));
+  }
+  return [left, right];
+}
+
+/** The name of a node, the first `named` lines of its caption: middle-aligned, so that it stays with its icon and
+ * description on a resize. A name with an authored size also has an offset, so that its middle is exact. */
+function nodePlace(b: Body, named: number, pins: Iterable<Terminal>): { spacing: Record<string, string | number>; offset?: Point } {
+  const {box}=content(b), card = b.contentStyle==='card';
+  const { baselines } = textLines(b.title, center(box).y, false);
+  // An empty name has no measured line and one baseline.
+  const place = namePlace(b.title.font, meanLine(baselines.slice(0, named || 1)) - center(b).y,
+    card ? { left: box.x - b.x + startInset } : { aside: center(box).x - center(b).x }, pillRoom(b, pins));
+  return { spacing: { align: card?'left':'center', verticalAlign: 'middle', spacing: 0, ...place.spacing },
+    offset: sizedName(b) && b.title.text ? place.offset : undefined };
+}
+
+/** Text placement inside a frame: centred over the title box, top-aligned at its first line. */
 function titlePlace(b: Body): { spacing: Record<string, string | number>; offset?: Point } {
   const {box}=content(b), align = b.contentStyle==='card'?'left':'center';
   const left = box.x - b.x + (b.contentStyle==='card'?startInset:0), right = b.x + b.w - b.titleBox.x - b.titleBox.w;
   const fixed = { align, verticalAlign: 'top', spacing: 0 };
-  if (sizedName(b) && b.title.text) {
-    const { baselines } = textLines(b.title, center(box).y, false);
-    const place = namePlace(b.title.font, baselines.length, meanLine(baselines) - b.y, left, right, align);
-    return { spacing: { ...fixed, ...place.spacing }, offset: place.offset };
-  }
   return { spacing: { ...fixed,
     spacingTop: box.y - b.y + (box.h - b.title.lineHeight * Math.max(1, measureText(b.title.text, { fontSize: b.title.font, weight: b.title.weight }).lines.length)) / 2,
     spacingLeft: left, spacingRight: right,
@@ -498,7 +517,7 @@ export function renderAutoDrawio(d: Drawing, theme: AutoTheme='auto', source?: B
     // A node's label is its name. The further lines of its caption are a text cell of their own, as the contract says.
     const lines = measureText(b.title.text, { fontSize: b.title.font, weight: b.title.weight }).lines;
     const named = group || b.contentStyle ? lines.length : Math.min(lines.length, bound.nameLines(b) ?? lines.length);
-    const title = titlePlace(b);
+    const title = group ? titlePlace(b) : nodePlace(b, named, ix.pins.values());
     cells.push(object(claim(id), b.duoId || b.titleHalo ? '' : lines.slice(0, named).join('\n'), attributes, {
       vertex: 1, parent: parentOf(b.parent),
       style: style({
@@ -507,10 +526,14 @@ export function renderAutoDrawio(d: Drawing, theme: AutoTheme='auto', source?: B
         fillColor:face.fill,strokeColor:face.stroke,strokeWidth:face.width,
         ...(b.duoId ? {dashed:1,dashPattern:'5 3',fixDash:1} : {}),
         ...css(bodyPath(b)), ...css(bodyPath(b,true),true),
-        ...(group ? { container: 1, recursiveResize: 0, collapsible: 0 } : {}),
+        // A node takes no drop, so a node or a shape dropped on it goes into the frame. Its `shape` is what a pill
+        // names in `targetShapes`: a pill that a person drags inside its node stays there.
+        ...(group ? { container: 1, recursiveResize: 0, collapsible: 0 } : { dropTarget: 0, shape: 'rectangle' }),
       }),
     }, rectGeometry(b, originOf(b.parent), title.offset)));
     const {box,tile,subtitle}=content(b);
+    // Icon and description hang from the middle of the node, as the name does; a card hangs them from the left side.
+    const at={x:b.contentStyle==='card'?0:0.5,y:0.5};
     // The halo is the fill of the group box, author style included.
     const halo={fillColor:face.fill,...css(bodyPath(b))}.fillColor;
     if(b.titleHalo && !b.duoId && b.title.text) {
@@ -529,33 +552,33 @@ export function renderAutoDrawio(d: Drawing, theme: AutoTheme='auto', source?: B
       cells.push(element('mxCell',{id:claim(cellId('nodeDescription',b.id)),value:b.description.text,vertex:1,parent:id,
         style:style({...fontStyle(b.description),text:1,align:b.contentStyle==='card'?'left':'center',verticalAlign:'middle',spacing:0,
           spacingLeft:b.contentStyle==='card'?startInset:0,
-          fillColor:'none',strokeColor:'none',fontColor:palette.secondary,...css([...bodyPath(b).slice(0,2),'node-description'],true),...FIXED})},
-        anchoredGeometry(subtitle,b,{x:0.5,y:0})));
+          fillColor:'none',strokeColor:'none',fontColor:palette.secondary,...css([...bodyPath(b).slice(0,2),'node-description'],true),...PART})},
+        anchoredGeometry(subtitle,b,at)));
     } else if (named < lines.length) {
       const top = b.titleBox.y + (b.titleBox.h - b.title.lineHeight * lines.length) / 2 + named * b.title.lineHeight;
       cells.push(element('mxCell', {
         id: claim(cellId('nodeDescription', b.id)), value: lines.slice(named).join('\n'), vertex: 1, parent: id,
         style: style({ ...fontStyle(b.title), text: 1, align: 'center', verticalAlign: 'top', spacing: 0,
-          fillColor: 'none', strokeColor: 'none', fontColor: palette.title, ...FIXED }),
-      }, anchoredGeometry({ x: box.x, y: top, w: box.w, h: (lines.length - named) * b.title.lineHeight }, b, { x: 0.5, y: 0 })));
+          fillColor: 'none', strokeColor: 'none', fontColor: palette.title, ...PART }),
+      }, anchoredGeometry({ x: box.x, y: top, w: box.w, h: (lines.length - named) * b.title.lineHeight }, b, at)));
     }
     if(tile){
       const key=b.cardIcon??b.stackedIcon!;
       const native=options.icons==='cisco19' && ciscoBadge(key,tile,palette.tile(b),palette.glyph);
       if (native) {
         if(native.backdrop) cells.push(element('mxCell',{id:claim(cellId('iconTile',b.id)),parent:id,vertex:1,
-          style:style({...native.backdrop,...FIXED})},anchoredGeometry(tile,b,{x:0.5,y:0})));
+          style:style({...native.backdrop,...PART})},anchoredGeometry(tile,b,at)));
         const mark=bound.icon(b);
         cells.push(object(claim(mark.cell),'',mark.attributes,{parent:id,vertex:1,
-          style:style({...native.shape,...FIXED})},anchoredGeometry(native.box,b,{x:0.5,y:0})));
+          style:style({...native.shape,...PART})},anchoredGeometry(native.box,b,at)));
         continue;
       }
       const icon=element('svg',{xmlns:'http://www.w3.org/2000/svg',width:24,height:24,viewBox:'0 0 24 24'},
         glyph(b,paint(theme,'svg')));
       const mark=bound.icon(b);
       cells.push(object(claim(mark.cell),'',mark.attributes,{parent:id,vertex:1,
-        style:style({shape:'image',image:'data:image/svg+xml,'+encodeURIComponent(icon),imageAspect:0,...FIXED})},
-        anchoredGeometry(tile,b,{x:0.5,y:0})));
+        style:style({shape:'image',image:'data:image/svg+xml,'+encodeURIComponent(icon),imageAspect:0,...PART})},
+        anchoredGeometry(tile,b,at)));
     }
   }
 
@@ -566,7 +589,7 @@ export function renderAutoDrawio(d: Drawing, theme: AutoTheme='auto', source?: B
       // A dot has no cell: the connector that ends on it paints it. A dot with no connector is a mark of its owner.
       if (ended.has(t.id)) continue;
       const mark = { vertex: 1, parent: parentOf(t.owner),
-        style: style({ shape: 'ellipse', fillColor: ink.fill, strokeColor: ink.stroke, strokeWidth: 1, ...FIXED }) };
+        style: style({ shape: 'ellipse', fillColor: ink.fill, strokeColor: ink.stroke, strokeWidth: 1, ...FIXED, part: 1 }) };
       const id = claim(cellId('mark', t.owner, t.id)), place = anchoredGeometry(dotBox(t), owner, portAnchor(t, owner));
       cells.push(t.label ? object(id, '', withTooltip({}, t.label.text), mark, place) : element('mxCell', { id, ...mark }, place));
       continue;
@@ -583,7 +606,10 @@ export function renderAutoDrawio(d: Drawing, theme: AutoTheme='auto', source?: B
         ...(ink.dash?{dashed:1,dashPattern:ink.dash,fixDash:1}:{}),
         opacity:ink.opacity===undefined?undefined:ink.opacity*100,
         fillColor: ink.fill, strokeColor: ink.stroke, strokeWidth: nameOutline, fontColor: ink.text,
-        align: 'center', verticalAlign: 'middle', spacing: 0, resizable: 0,
+        align: 'center', verticalAlign: 'middle', spacing: 0, targetShapes: 'rectangle',
+        // One connection point at the outer tip. A group port has both tips: its inward links come from inside.
+        points: JSON.stringify((owner.kind !== 'group' ? [t.side] : t.side === 'N' || t.side === 'S' ? ['N', 'S'] as const : ['W', 'E'] as const)
+          .map(side => [...outerPin[side], 0])),
         ...css(pinPath(t,owner)), ...css(pinPath(t,owner,true),true),
         ...(turnedLabel(t) ? { horizontal: 0 } : {}),
       }),
