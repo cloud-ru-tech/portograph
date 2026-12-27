@@ -1,6 +1,7 @@
 /**
  * Native draw.io vector stencils for default profile icons (node icons and legend symbol swatches).
- * Tests the single source of truth against `src/render/icons.ts` and the exported XML through `renderAutoDrawio`.
+ * Tests the single source of truth against `src/render/icons.ts` (paths and tile metrics) and
+ * the exported XML through `renderAutoDrawio`.
  */
 import { readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
@@ -9,8 +10,10 @@ import { DOMParser } from '@xmldom/xmldom';
 import type { Element as XmlElement } from '@xmldom/xmldom';
 import { describe, expect, it } from 'vitest';
 import { autoLayout, parse, parseTopology, renderAutoDrawio } from '../src/index.js';
-import { NETWORK_ICON_PATHS } from '../src/render/icons.js';
-import { ICON_STENCILS, iconStencilShape, iconStencilXml, svgPathToStencilCommands } from '../src/render/icon-stencil.js';
+import { ICON_TILE, NETWORK_ICON_PATHS } from '../src/render/icons.js';
+import * as runtimeStencil from '../src/render/icon-stencil.js';
+import { ICON_STENCILS, LEGEND_ICON_STENCILS, iconStencilShape } from '../src/render/icon-stencil.js';
+import { OUTER_STROKE_WIDTH, iconStencilXml, svgPathToStencilCommands } from '../scripts/gen-icon-stencils.mjs';
 import { paint, type AutoTheme } from '../src/auto/snack.js';
 
 const ROOT = resolve(import.meta.dirname, '..');
@@ -41,40 +44,94 @@ function decodeStencil(shapeValue: string): string {
 }
 
 describe('profile icon stencil source of truth', () => {
-  it('derives every checked-in compressed stencil directly from NETWORK_ICON_PATHS', () => {
+  it('shares one tile geometry definition alongside NETWORK_ICON_PATHS', () => {
+    expect(ICON_TILE).toEqual({
+      size: 24,
+      radius: 4,
+      inset: 3,
+      scale: 0.75,
+      strokeWidth: 1.7,
+    });
+  });
+
+  it('keeps the converter out of the shipped runtime module', () => {
+    expect(Object.keys(runtimeStencil).sort()).toEqual([
+      'ICON_STENCILS',
+      'LEGEND_ICON_STENCILS',
+      'iconStencilShape',
+      'profileIconStyle',
+    ]);
+  });
+
+  it('derives every checked-in node and legend stencil from NETWORK_ICON_PATHS and ICON_TILE', () => {
     const iconKeys = Object.keys(NETWORK_ICON_PATHS);
     expect(Object.keys(ICON_STENCILS)).toEqual(iconKeys);
+    expect(Object.keys(LEGEND_ICON_STENCILS)).toEqual(iconKeys);
+    const expectedArc = String(Math.round((ICON_TILE.radius / ICON_TILE.size) * 100 * 10000) / 10000);
+    const expectedStroke = String(Math.round(ICON_TILE.strokeWidth * ICON_TILE.scale * 10000) / 10000);
+
     for (const key of iconKeys) {
-      const encoded = ICON_STENCILS[key]!;
-      const inflated = inflateRawSync(Buffer.from(encoded, 'base64')).toString('utf8');
-      const expected = iconStencilXml(key);
-      expect(inflated, key).toBe(expected);
-      // Verify the stencil XML itself is well-formed and uses even strokewidth to avoid the 0.5 px offset.
-      const shape = parseXml(inflated);
-      expect(shape.tagName).toBe('shape');
-      expect(shape.getAttribute('w')).toBe('24');
-      expect(shape.getAttribute('h')).toBe('24');
-      expect(shape.getAttribute('aspect')).toBe('fixed');
-      expect(shape.getAttribute('strokewidth')).toBe('2');
-      const roundrect = shape.getElementsByTagName('roundrect')[0]!;
-      expect([roundrect.getAttribute('x'), roundrect.getAttribute('y'), roundrect.getAttribute('w'), roundrect.getAttribute('h'), roundrect.getAttribute('arcsize')])
-        .toEqual(['0', '0', '24', '24', '16.6667']);
-      expect(shape.getElementsByTagName('strokewidth')[0]!.getAttribute('width')).toBe('1.275');
-      expect(shape.getElementsByTagName('linejoin')[0]!.getAttribute('join')).toBe('round');
-      expect(shape.getElementsByTagName('path')).toHaveLength(1);
-      expect(shape.getElementsByTagName('stroke')).toHaveLength(1);
+      for (const [cap, table] of [['butt', ICON_STENCILS], ['round', LEGEND_ICON_STENCILS]] as const) {
+        const encoded = table[key]!;
+        const inflated = inflateRawSync(Buffer.from(encoded, 'base64')).toString('utf8');
+        const expected = iconStencilXml(key, cap);
+        expect(inflated, `${key}:${cap}`).toBe(expected);
+
+        const shape = parseXml(inflated);
+        expect(shape.tagName).toBe('shape');
+        expect(shape.getAttribute('w')).toBe(String(ICON_TILE.size));
+        expect(shape.getAttribute('h')).toBe(String(ICON_TILE.size));
+        expect(shape.getAttribute('aspect')).toBe('fixed');
+        const outerWidth = Number(shape.getAttribute('strokewidth'));
+        expect(outerWidth).toBe(OUTER_STROKE_WIDTH);
+        expect(outerWidth).toBe(4);
+        // draw.io getSvgScreenOffset/getSvgShapeOffset shift by 0.5 px iff round(outerWidth * scale) is odd.
+        for (const scale of [1, 1.5, 2, 3]) {
+          expect(Math.max(1, Math.round(outerWidth * scale)) % 2, `${key}:${cap}@${scale}x`).toBe(0);
+        }
+
+        const roundrect = shape.getElementsByTagName('roundrect')[0]!;
+        expect([roundrect.getAttribute('x'), roundrect.getAttribute('y'), roundrect.getAttribute('w'), roundrect.getAttribute('h'), roundrect.getAttribute('arcsize')])
+          .toEqual(['0', '0', String(ICON_TILE.size), String(ICON_TILE.size), expectedArc]);
+        expect(shape.getElementsByTagName('strokewidth')[0]!.getAttribute('width')).toBe(expectedStroke);
+        expect(shape.getElementsByTagName('linejoin')[0]!.getAttribute('join')).toBe('round');
+        const linecaps = shape.getElementsByTagName('linecap');
+        if (cap === 'round') {
+          expect(linecaps).toHaveLength(1);
+          expect(linecaps[0]!.getAttribute('cap')).toBe('round');
+        } else {
+          expect(linecaps).toHaveLength(0);
+        }
+        expect(shape.getElementsByTagName('path')).toHaveLength(1);
+        expect(shape.getElementsByTagName('stroke')).toHaveLength(1);
+      }
     }
   });
 
   it('falls back to the default star stencil for unknown and prototype icon names', () => {
     for (const name of ['unknown-device', 'constructor', 'toString', '__proto__']) {
       expect(iconStencilShape(name)).toBe(`stencil(${ICON_STENCILS.default})`);
-      expect(iconStencilXml(name)).toBe(iconStencilXml('default'));
+      expect(iconStencilShape(name, 'round')).toBe(`stencil(${LEGEND_ICON_STENCILS.default})`);
+      expect(iconStencilXml(name, 'butt')).toBe(iconStencilXml('default', 'butt'));
+      expect(iconStencilXml(name, 'round')).toBe(iconStencilXml('default', 'round'));
     }
   });
 
-  it('refuses an unsupported SVG path command instead of skipping it silently', () => {
+  it('refuses unsupported commands and malformed tails after close, while accepting valid commands after close', () => {
     expect(() => svgPathToStencilCommands('M0 0 C1 1 2 2 3 3')).toThrow(/Unsupported SVG path command/);
+    // V03-2: close clears the active command so trailing junk throws instead of looping forever.
+    for (const bad of ['M1 1z 2', 'M1 1z?', 'M1 1Z 5', 'M1 1Z,3']) {
+      expect(() => svgPathToStencilCommands(bad), bad).toThrow(/Expected path command/);
+    }
+    expect(svgPathToStencilCommands('M1 1zM4 4l2 2')).toBe(
+      '<move x="3.75" y="3.75"/><close/><move x="6" y="6"/><line x="7.5" y="7.5"/>',
+    );
+    expect(svgPathToStencilCommands('M1 1z L4 4')).toBe(
+      '<move x="3.75" y="3.75"/><close/><line x="6" y="6"/>',
+    );
+    expect(svgPathToStencilCommands('M1 1Z H5')).toBe(
+      '<move x="3.75" y="3.75"/><close/><line x="6.75" y="3.75"/>',
+    );
   });
 });
 
@@ -94,7 +151,7 @@ links:
 `);
   const drawing = autoLayout(doc, { fast: true }).recommended.drawing;
 
-  it('exports all five profile icons as stencils on nodes and legend swatches with light-dark pairs and aspect=fixed', () => {
+  it('exports all five profile icons as stencils on nodes (butt cap) and legend swatches (round cap)', () => {
     const xml = renderAutoDrawio(drawing, 'auto', doc);
     expect(xml).not.toContain('data:image/svg+xml');
     const root = parseXml(xml);
@@ -118,8 +175,10 @@ links:
       const cell = obj!.getElementsByTagName('mxCell')[0]!;
       const st = parseStyle(cell.getAttribute('style') ?? '');
       const body = drawing.items.find(b => b.id === nodeId)!;
-      expect(st.shape).toBe(iconStencilShape(iconKey));
-      expect(decodeStencil(st.shape!)).toBe(iconStencilXml(iconKey));
+      expect(st.shape).toBe(iconStencilShape(iconKey, 'butt'));
+      const stencilXml = decodeStencil(st.shape!);
+      expect(stencilXml).toBe(iconStencilXml(iconKey, 'butt'));
+      expect(stencilXml).not.toContain('<linecap');
       expect(st.fillColor).toBe(palette.tile(body));
       expect(st.strokeColor).toBe(palette.glyph);
       expect(st.aspect).toBe('fixed');
@@ -140,8 +199,10 @@ links:
       expect(cell, swatchId).toBeDefined();
       const st = parseStyle(cell!.getAttribute('style') ?? '');
       const body = drawing.items.find(b => b.id === nodeId)!;
-      expect(st.shape).toBe(iconStencilShape(iconKey));
-      expect(decodeStencil(st.shape!)).toBe(iconStencilXml(iconKey));
+      expect(st.shape).toBe(iconStencilShape(iconKey, 'round'));
+      const stencilXml = decodeStencil(st.shape!);
+      expect(stencilXml).toBe(iconStencilXml(iconKey, 'round'));
+      expect(stencilXml).toContain('<linecap cap="round"/>');
       expect(st.fillColor).toBe(palette.tile(body));
       expect(st.strokeColor).toBe(palette.glyph);
       expect(st.aspect).toBe('fixed');
@@ -175,7 +236,7 @@ links:
     }
   });
 
-  it('keeps the cisco19 option unchanged for cisco-supported icons', () => {
+  it('keeps cisco19 shapes for cisco-supported icons and uses the vector star fallback for unknown names', () => {
     const xml = renderAutoDrawio(drawing, 'auto', doc, { icons: 'cisco19' });
     expect(xml).not.toContain('data:image/svg+xml');
     const root = parseXml(xml);
@@ -190,8 +251,14 @@ links:
     expect(iconOf('sw1').prIcon).toBe('l2_switch');
     expect(iconOf('srv1').prIcon).toBe('server');
     expect(iconOf('isp1').shape).toBe('cloud');
-    // Unknown/star icon has no cisco19 badge and falls back to the native default stencil.
-    expect(iconOf('star1').shape).toBe(iconStencilShape('default'));
+    // Unknown/star icon has no cisco19 badge and falls back to the native vector star stencil (butt on node, round in legend).
+    expect(iconOf('star1').shape).toBe(iconStencilShape('default', 'butt'));
+    const legendStar = parseStyle(
+      Array.from(root.getElementsByTagName('mxCell'))
+        .find(c => c.getAttribute('id') === 'pg-legendSwatch~symbol:custom')!
+        .getAttribute('style') ?? '',
+    );
+    expect(legendStar.shape).toBe(iconStencilShape('default', 'round'));
   });
 
   it('keeps icons and legend tiles palette-only even when author CSS names .node-icon or .icon-tile', () => {
@@ -208,7 +275,7 @@ links:
       .find(o => o.getAttribute('id') === 'pg-icon~core-1')!
       .getElementsByTagName('mxCell')[0]!;
     const st = parseStyle(core1Icon.getAttribute('style') ?? '');
-    expect(st.shape).toBe(iconStencilShape('router'));
+    expect(st.shape).toBe(iconStencilShape('router', 'butt'));
     expect(st.fillColor).toBe(palette.tile(core1Body));
     expect(st.fillColor).not.toBe('none');
     expect(st.strokeColor).toBe(palette.glyph);
