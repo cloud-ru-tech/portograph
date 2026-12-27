@@ -31,6 +31,17 @@ export function portTextStyle(text: string, size: number, weight: FontWeight = 4
   };
 }
 
+/** The first and the last baseline of a text that the SVG of a hand layout centres in `box`. */
+export function boxBaselines(m: ReturnType<typeof measureText>, box: { y: number; h: number }) {
+  const first = box.y + (box.h - m.height) / 2 + m.ascent;
+  return { first, last: first + Math.max(0, m.lines.length - 1) * m.lineHeight };
+}
+
+/** The spacing that puts a frame title at the top or the bottom of its cell on the baseline of the SVG. draw.io cuts a spacing
+ * to a whole number, so the title is up to 0.5 px off. */
+export const titleTop = (size: number, first: number, top: number) => Math.round(first - top - edgeText.top - edgeText.rise(size));
+export const titleBottom = (last: number, bottom: number) => Math.round(bottom - last - edgeText.bottom - edgeText.drop);
+
 /** The top spacing of a port label with an authored size. `middle` is the mean baseline of the SVG lines from the centre
  * of the box, read along the text. The spacing is whole, so draw.io does not cut it: the middle is 0 to 0.5 px low. */
 export const portSpacing = (size: number, middle: number): number => Math.ceil(2 * (middle - edgeText.centred(size)));

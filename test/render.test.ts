@@ -6,6 +6,7 @@ import { computeGeometry } from '../src/geometry/geometry.js';
 import { routeLayout } from '../src/route/index.js';
 import { renderSvg, renderDrawio, renderPng } from '../src/render/index.js';
 import { bareCells } from './drawio-cells.js';
+import { Edit } from './drawio-editor.js';
 
 const input = parseInput(`portograf: 1
 title: 'A & B'
@@ -45,8 +46,8 @@ describe('sheet exports', () => {
     expect(cells.get('a')!.getAttribute('parent')).toBe('inner');
     expect(cells.get('b')!.getAttribute('parent')).toBe('outer');
     expect(cells.get('a.p~b.q')!.getAttribute('edge')).toBe('1');
-    expect(cells.get('a.p~b.q')!.getAttribute('source')).toBe('a');
-    expect(cells.get('a.p~b.q')!.getAttribute('target')).toBe('b');
+    expect(cells.get('a.p~b.q')!.getAttribute('source')).toBe('pg:port:a.p#1');
+    expect(cells.get('a.p~b.q')!.getAttribute('target')).toBe('pg:port:b.q#1');
   });
   it('makes a real PNG at twice the SVG canvas size', () => {
     const png = renderPng(input, geometry, routes);
@@ -58,21 +59,22 @@ describe('sheet exports', () => {
 });
 
 it('keeps every route waypoint and puts the label on the longest segment', () => {
-  const routes = { links: [{ id: 'a.p~b.q', points: [[10, -100], [10, -90], [210, -90], [210, -60]] as Array<[number, number]>, fromSide: 'S' as const, toSide: 'N' as const, fallback: false }] };
+  const [x1, y1] = geometry.ports!.find(p => p.id === 'a.p#1')!.at, [x2, y2] = geometry.ports!.find(p => p.id === 'b.q#1')!.at;
+  const path: Array<[number, number]> = [[x1, y1], [x1, y1 + 30], [x1 + 200, y1 + 30], [x1 + 200, y2 - 30], [x2, y2 - 30], [x2, y2]];
+  const routes = { links: [{ id: 'a.p~b.q', points: path, fromSide: 'S' as const, toSide: 'N' as const, fallback: false }] };
   const svg = xml(renderSvg(input, geometry, routes));
-  expect(svg.getElementsByTagName('path')[0]!.getAttribute('d')).toBe('M10 -100 L10 -90 L210 -90 L210 -60');
+  expect(svg.getElementsByTagName('path')[0]!.getAttribute('d')).toBe(`M${path.map(p => p.join(' ')).join(' L')}`);
   const label = Array.from(svg.getElementsByTagName('g')).find(e => e.getAttribute('data-owner') === 'a.p~b.q')!;
-  expect(Number(label.getElementsByTagName('tspan')[0]!.getAttribute('x'))).toBe(110);
-  const drawio = bareCells(xml(renderDrawio(input, geometry, routes)));
-  const cell = Array.from(drawio.getElementsByTagName('mxCell')).find(e => e.getAttribute('id') === 'a.p~b.q')!;
-  const points = Array.from(cell.getElementsByTagName('mxPoint'));
-  expect(points).toHaveLength(2);
-  expect(Number(points[1]!.getAttribute('x')) - Number(points[0]!.getAttribute('x'))).toBe(200);
-  expect(points[0]!.getAttribute('y')).toBe(points[1]!.getAttribute('y'));
-  // 10 + 100 pixels along a 240-pixel path: relative x = 2 * 110 / 240 - 1.
-  expect(Number(cell.getElementsByTagName('mxGeometry')[0]!.getAttribute('x'))).toBeCloseTo(-1 / 12);
-  expect(cell.getAttribute('style')).toContain('exitPerimeter=0');
-  expect(cell.getAttribute('style')).toContain('entryPerimeter=0');
+  expect(Number(label.getElementsByTagName('tspan')[0]!.getAttribute('x'))).toBe(x1 + 100);
+  const edit = new Edit(renderDrawio(input, geometry, routes)), points = edit.points('a.p~b.q'), start = edit.end('a.p~b.q', 'exit'), end = edit.end('a.p~b.q', 'entry');
+  expect(points).toHaveLength(4);
+  expect(points[1]![0] - points[0]![0]).toBe(200);
+  expect(points[0]![1]).toBe(points[1]![1]);
+  // The place of the label is a fraction of the connector from pill to pill: the middle of the first run of 200 px.
+  const line = [start, ...points, end], length = line.slice(1).reduce((sum, p, i) => sum + Math.hypot(p[0] - line[i]![0], p[1] - line[i]![1]), 0);
+  expect(Number(edit.geometry('a.p~b.q').getAttribute('x'))).toBeCloseTo(2 * (points[0]![1] - start[1] + 100) / length - 1);
+  expect(edit.cell('a.p~b.q').getAttribute('style')).toContain('exitPerimeter=0');
+  expect(edit.cell('a.p~b.q').getAttribute('style')).toContain('entryPerimeter=0');
 });
 
 it('refuses to render a link without a route', () => {

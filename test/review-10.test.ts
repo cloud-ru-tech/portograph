@@ -75,18 +75,18 @@ describe('review 10 should-fix findings', () => {
     const pills = new Map([...svg.matchAll(/<g id="pg:port:([^"]+)"[^>]*><rect[^>]*x="([\d.-]+)" y="([\d.-]+)" width="([\d.-]+)" height="([\d.-]+)"/g)]
       .map(m => [m[1]!, { x: +m[2]!, y: +m[3]!, w: +m[4]!, h: +m[5]! }]));
     const all = cells(renderDrawio(doc, r.geometry, r.routes));
-    const end = (link: string, which: 'exit' | 'entry', node: string) => {
-      const style = all.find(c => c.getAttribute('id') === link)!.getAttribute('style')!;
-      const box = r.geometry.nodes.find(n => n.id === node)!.box;
+    const end = (link: string, which: 'exit' | 'entry') => {
+      const cell = all.find(c => c.getAttribute('id') === link)!, style = cell.getAttribute('style')!;
+      const box = pill(cell.getAttribute(which === 'exit' ? 'source' : 'target')!.replace('pg:port:', ''));
       return [box.x + Number(new RegExp(`${which}X=([\\d.e-]+)`).exec(style)![1]) * box.w, box.y + Number(new RegExp(`${which}Y=([\\d.e-]+)`).exec(style)![1]) * box.h];
     };
     // The pill boxes in the SVG are in geometry coordinates (the canvas offset is on the parent group).
     const pill = (id: string) => pills.get(id)!;
     expect(pills.size).toBe(4);
-    expect(end('ew', 'exit', 'a')[0]).toBeCloseTo(pill('a.east#1').x + pill('a.east#1').w, 6);
-    expect(end('ew', 'entry', 'b')[0]).toBeCloseTo(pill('b.west#1').x, 6);
-    expect(end('ns', 'exit', 'a')[1]).toBeCloseTo(pill('a.south#1').y + pill('a.south#1').h, 6);
-    expect(end('ns', 'entry', 'c')[1]).toBeCloseTo(pill('c.north#1').y, 6);
+    expect(end('ew', 'exit')[0]).toBeCloseTo(pill('a.east#1').x + pill('a.east#1').w, 6);
+    expect(end('ew', 'entry')[0]).toBeCloseTo(pill('b.west#1').x, 6);
+    expect(end('ns', 'exit')[1]).toBeCloseTo(pill('a.south#1').y + pill('a.south#1').h, 6);
+    expect(end('ns', 'entry')[1]).toBeCloseTo(pill('c.north#1').y, 6);
   });
 
   it('S3: draw.io edge captions do not wrap', async () => {

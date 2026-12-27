@@ -9,7 +9,7 @@ import {bodyPath,pinPath,wirePath,svgAppearance,cellAppearance,type SvgAppearanc
  * positions. SVG and PNG draw clearance-checked bends. draw.io gets the corners
  * and rounds them with the same clearance.
  */
-import { edgeText, namePlace, portSpacing, portTextStyle } from '../render/port-text.js';
+import { edgeText, namePlace, portSpacing, portTextStyle, titleBottom, titleTop } from '../render/port-text.js';
 import { checkRasterSize } from '../render/raster.js';
 import { svgBackground } from '../render/svg-background.js';
 import { Resvg } from '@resvg/resvg-js';
@@ -27,12 +27,13 @@ import { compactLabel, knownLabelStyle } from './port-label.js';
 import { cableWidth } from './strokes.js';
 import { keepsTurn, onFace } from './place.js';
 import { drawioTree } from './link-parents.js';
+import { anchoredGeometry, connectionPoints, EDITOR, endMark, FIXED, fraction, frame, NODE, object, outerPin, PART, pinned, portAnchor, portTarget, rectGeometry, type Place } from '../render/drawio-cells.js';
 import { fadedColour } from '../render/drawio-colour.js';
 import { drawioCorners, smoothCables, type SmoothPath } from './smooth.js';
 import { editorBoxes } from './editor-boxes.js';
 import { refuseMetaSelection, svgMeta, type MetaAttributes } from './svg-meta.js';
 import { isMeshTap } from './mesh.js';
-import { cellId, drawingBindings, exportSource, withTooltip, type Binding, type BindingDocument } from './bind.js';
+import { cellId, drawingBindings, exportSource, withTooltip, type BindingDocument } from './bind.js';
 import { linkLabelBinding, withTags } from '../drawio-binding.js';
 
 /** Tolerance in pixels for the geometric contract checks. */
@@ -347,48 +348,6 @@ const ROOT = '0', LAYER = cellId('layer', 'diagram');
 const style = (values: Record<string, string | number | undefined>) =>
   Object.entries(values).filter(([, v]) => v !== undefined).map(([k, v]) => `${k}=${typeof v === 'number' ? num(v) : v}`).join(';') + ';';
 const fontStyle = (c: Caption) => ({ fontFamily: FONT_FAMILY.split(',')[0]!, fontSize: c.font, fontStyle: c.weight === 700 ? 1 : 0, html: 0, whiteSpace: 'nowrap' });
-/** A generated part belongs to its owner: it does not move, resize, rotate, take text or take a connector on its own. */
-const FIXED = { movable: 0, resizable: 0, rotatable: 0, editable: 0, connectable: 0 } as const;
-/** An icon or a description of a node: `part` makes a drag on it move the node. A person can edit and recolour it. */
-const PART = { ...FIXED, editable: undefined, part: 1 } as const;
-
-/**
- * A cell with attributes: an `<object>` holds the id, the label and the attributes, around an `<mxCell>` that holds the
- * rest. draw.io keeps the attributes through an edit and shows them in *Edit Data*.
- */
-function object(id: string, label: string, attributes: Binding, attrs: Record<string, string | number | undefined>, geometry?: string): string {
-  return element('object', { id, label, ...attributes }, element('mxCell', attrs, geometry));
-}
-
-function rectGeometry(r: Rect, origin: Point, textOffset?: Point): string {
-  return element('mxGeometry', { x: r.x - origin.x, y: r.y - origin.y, width: r.w, height: r.h, as: 'geometry' },
-    textOffset === undefined ? undefined : element('mxPoint', { ...textOffset, as: 'offset' }));
-}
-
-/**
- * The geometry of a part of a node: `x` and `y` are a fraction of the owner's size and the offset is in px, so the
- * part keeps its place on the owner when a user resizes the owner.
- */
-function anchoredGeometry(r: Rect, owner: Rect, at: Point): string {
-  return element('mxGeometry', { x: at.x, y: at.y, width: r.w, height: r.h, relative: 1, as: 'geometry' },
-    element('mxPoint', { x: r.x - owner.x - at.x * owner.w, y: r.y - owner.y - at.y * owner.h, as: 'offset' }));
-}
-
-/**
- * The anchor of a port box. Across its face the box follows the face. Along the face a box that is centred keeps the
- * centre, and any other box keeps its px distance from the nearer corner.
- */
-function portAnchor(t: Terminal, owner: Rect): Point {
-  const along = (value: number, start: number, size: number) => {
-    const offset = value - (start + size / 2);
-    return Math.abs(offset) < 1e-6 ? 0.5 : offset < 0 ? 0 : 1;
-  };
-  const c = center(t);
-  return t.side === 'N' || t.side === 'S'
-    ? { x: along(c.x, owner.x, owner.w), y: t.side === 'N' ? 0 : 1 }
-    : { x: t.side === 'W' ? 0 : 1, y: along(c.y, owner.y, owner.h) };
-}
-
 /** The mean of the baselines of a text: the middle of its lines. */
 const meanLine = (baselines: number[]) => (baselines[0]! + baselines.at(-1)!) / 2;
 
@@ -452,20 +411,13 @@ function frameTitlePlace(b: Body): Record<string, string | number> {
   const { box } = content(b), c = center(box), { baselines } = textLines(b.title, c.y, false);
   const half = measureText(b.title.text, { fontSize: b.title.font, weight: b.title.weight }).width / 2, off = c.x - b.x - b.w / 2;
   const vertical: Record<string, string | number> = c.y > b.y + b.h / 2
-    ? { verticalAlign: 'bottom', spacing: 0, spacingBottom: Math.round(b.y + b.h - baselines.at(-1)! - edgeText.bottom - edgeText.drop) }
-    : { verticalAlign: 'top', spacing: 0, spacingTop: Math.round(baselines[0]! - b.y - edgeText.top - edgeText.rise(b.title.font)) };
+    ? { verticalAlign: 'bottom', spacing: 0, spacingBottom: titleBottom(baselines.at(-1)!, b.y + b.h) }
+    : { verticalAlign: 'top', spacing: 0, spacingTop: titleTop(b.title.font, baselines[0]!, b.y) };
   switch (titleHold(b, box)) {
     case 0: return { align: 'left', ...vertical, spacingLeft: Math.round(c.x - half - b.x) };
     case 1: return { align: 'right', ...vertical, spacingRight: Math.round(b.x + b.w - c.x - half) };
     default: return { align: 'center', ...vertical, spacingLeft: titleMargin + Math.round(Math.max(0, 2 * off)), spacingRight: titleMargin + Math.round(Math.max(0, -2 * off)) };
   }
-}
-
-/** Position along a box side as a 0..1 fraction; float noise at the ends is removed. */
-function fraction(value: number, start: number, size: number): number {
-  if (!size) return 0.5;
-  const f = (value - start) / size;
-  return Math.abs(f) < 1e-9 ? 0 : Math.abs(f - 1) < 1e-9 ? 1 : f;
 }
 
 /** The line that each link stores in draw.io, by id: its drawn path with its true corners only. A corner is a change of
@@ -482,10 +434,6 @@ export function drawnPaths(d: Drawing): Map<string, Point[]> {
   const pins = new Map(d.pins.map(p => [p.id, visibleTerminal(p)]));
   return new Map(d.links.map(w => [w.id, visiblePath(w.points, pins.get(w.from)!, pins.get(w.to)!, w)]));
 }
-
-/** The pin of an outer end (`Wire.outerEnds`): the middle of the edge of the port cell on the face through which the
- * link leaves (`onLinkSide`), read from the stored decision and the direction, never from the path (R1). */
-const outerPin = { N: [0.5, 0], S: [0.5, 1], W: [0, 0.5], E: [1, 0.5] } as const;
 
 /** Arc-length position (-1..1) and offset of a point relative to the nearest place on a path. */
 function labelAnchor(path: Point[], target: Point): { relative: number; offset: Point } {
@@ -543,20 +491,20 @@ export function renderAutoDrawio(d: Drawing, theme: AutoTheme='auto', source?: B
 
   const paths = storedLines(d, ix.pins), ends = frameEnds(d.items);
   // The boxes of the file decide what can hide a link. The title and the parts of a body keep their place in the drawing.
-  const tree = drawioTree({ ...d, items: [...boxes.values()] }, paths), { parents } = tree, order = tree.order.map(b => ix.items.get(b.id)!);
+  const tree = drawioTree({ ...d, items: [...boxes.values()] },
+    d.links.map(w => ({ id: w.id, ends: [w.from, w.to].map(id => ix.pins.get(id)!.owner), lines: [paths.get(w.id)!], label: w.label && labelArea(w) })));
+  const { parents } = tree, order = tree.order.map(b => ix.items.get(b.id)!);
   /** The place of end `k` of a link, as fractions of the box of the cell that it attaches to: the port, or the owner of a dot. */
-  const endPlace = (w: Wire, k: 0 | 1): readonly [number, number] => {
+  const endPlace = (w: Wire, k: 0 | 1): Place => {
     const [pin, far] = (k ? [w.to, w.from] : [w.from, w.to]).map(id => ix.pins.get(id)!) as [Terminal, Terminal];
     if (isOuterEnd(w, k)) return outerPin[onLinkSide(pin, ends.inward(pin, far)).side];
     const p = paths.get(w.id)!.at(-k)!, box: Rect = isDot(pin) ? boxes.get(pin.owner)! : pin;
     return [fraction(p.x, box.x, box.w), fraction(p.y, box.y, box.h)];
   };
-  /** The places on each body where a link attaches, each one time, from the top to the bottom and from the left to the right. */
-  const attached = new Map<string, (readonly [number, number])[]>();
-  for (const w of d.links) for (const k of [0, 1] as const) {
-    const pin = ix.pins.get(k ? w.to : w.from)!, [x, y] = endPlace(w, k), places = attached.get(pin.owner) ?? [];
-    if (isDot(pin) && !places.some(q => q[0] === x && q[1] === y)) attached.set(pin.owner, [...places, [x, y] as const].sort((a, b) => a[1] - b[1] || a[0] - b[0]));
-  }
+  const pointsOf = connectionPoints(d.links.flatMap(w => ([0, 1] as const).flatMap(k => {
+    const end = ix.pins.get(k ? w.to : w.from)!;
+    return isDot(end) ? [[end.owner, endPlace(w, k)] as const] : [];
+  })));
   for (const b of order) {
     const group = b.kind === 'group';
     if (b.mesh) {
@@ -591,12 +539,8 @@ export function renderAutoDrawio(d: Drawing, theme: AutoTheme='auto', source?: B
         fillColor:face.fill,strokeColor:face.stroke,strokeWidth:face.width,
         ...(b.duoId ? {dashed:1,dashPattern:'5 3',fixDash:1} : {}),
         ...css(bodyPath(b)), ...css(bodyPath(b,true),true),
-        // A group folds, and draw.io sizes the folded frame to its title. A duo does not: its title is a child cell, which a
-        // fold would hide. A frame has no connection points: near its title they would start a link. A node has one
-        // where each of its links attaches, so a moved end snaps back, and the hover arrows start a link elsewhere. It takes
-        // no drop, so a node or a shape dropped on it goes into the frame. Its `shape` is what a pill names in `targetShapes`: a pill that a person drags inside
-        // its node stays there.
-        ...(group ? { container: 1, recursiveResize: 0, collapsible: b.duoId ? 0 : 1, points: '[]' } : { dropTarget: 0, shape: 'rectangle', points: JSON.stringify((attached.get(b.id) ?? []).map(at => [...at, 0])) }),
+        // A duo does not fold: its title is a child cell, which a fold would hide.
+        ...(group ? frame(!b.duoId) : { ...NODE, points: pointsOf(b.id) }),
       }),
     }, rectGeometry({ ...now, ...corner(b) }, { x: 0, y: 0 }, title.offset)));
     const {box,tile,subtitle}=content(b);
@@ -667,10 +611,7 @@ export function renderAutoDrawio(d: Drawing, theme: AutoTheme='auto', source?: B
         ...(ink.dash?{dashed:1,dashPattern:ink.dash,fixDash:1}:{}),
         opacity:ink.opacity===undefined?undefined:ink.opacity*100,
         fillColor: ink.fill, strokeColor: ink.stroke, strokeWidth: nameOutline, fontColor: ink.text,
-        align: 'center', verticalAlign: 'middle', spacing: 0, targetShapes: 'rectangle',
-        // One connection point at the outer tip. A group port has both tips: its inward links come from inside.
-        points: JSON.stringify((owner.kind !== 'group' ? [t.side] : t.side === 'N' || t.side === 'S' ? ['N', 'S'] as const : ['W', 'E'] as const)
-          .map(side => [...outerPin[side], 0])),
+        align: 'center', verticalAlign: 'middle', spacing: 0, ...portTarget(t.side, owner.kind === 'group'),
         ...css(pinPath(t,owner)), ...css(pinPath(t,owner,true),true),
         ...(turnedLabel(t) ? { horizontal: 0 } : {}),
       }),
@@ -693,12 +634,6 @@ export function renderAutoDrawio(d: Drawing, theme: AutoTheme='auto', source?: B
     const from = terminal(fromPin), to = terminal(toPin);
     const path = paths.get(w.id)!, curve = curves?.get(w);
     const arcSize = curve ? cornerSize(w, path, visiblePath(curve.waypoints, fromPin, toPin, w)) : 0;
-    const pinned = (prefix: 'exit' | 'entry') => {
-      const [x, y] = endPlace(w, prefix === 'exit' ? 0 : 1);
-      return { [`${prefix}X`]: x, [`${prefix}Y`]: y, [`${prefix}Perimeter`]: 0 };
-    };
-    const marker = (dot: number | undefined, side: 'start' | 'end') => dot === undefined ? { [`${side}Arrow`]: 'none' }
-      : { [`${side}Arrow`]: 'oval', [`${side}Fill`]: 1, [`${side}Size`]: dot };
     /** A dot has the colour of its port, as in SVG. Without these keys it takes the colour of the link. */
     const dotInk = (pin: Terminal, side: 'start' | 'end') => {
       if (!isDot(pin)) return {};
@@ -725,11 +660,11 @@ export function renderAutoDrawio(d: Drawing, theme: AutoTheme='auto', source?: B
       style: style({
         ...(w.label ? fontStyle(w.label) : {}), ...labelPaint(w),
         edgeStyle: 'none', ...(arcSize ? { rounded: 1, arcSize } : { rounded: 0 }),
-        ...marker(from.dot, 'start'), ...marker(to.dot, 'end'), ...dotInk(fromPin, 'start'), ...dotInk(toPin, 'end'),
+        ...endMark(from.dot, 'start'), ...endMark(to.dot, 'end'), ...dotInk(fromPin, 'start'), ...dotInk(toPin, 'end'),
         strokeColor: ink.stroke, strokeWidth: ink.width,
         ...(dash && dash !== 'none' ? { dashed: 1, dashPattern: dash, fixDash: 1 } : { dashed: 0 }),
         ...css(wirePath(w)),
-        ...pinned('exit'), ...pinned('entry'),
+        ...pinned('exit', endPlace(w, 0)), ...pinned('entry', endPlace(w, 1)),
       }),
     }, element('mxGeometry', { x: rotated ? 0 : anchor?.relative ?? 0, y: 0, relative: 1, as: 'geometry' }, children)));
     // draw.io does not rotate an edge's own text. A relative child
@@ -749,7 +684,7 @@ export function renderAutoDrawio(d: Drawing, theme: AutoTheme='auto', source?: B
 
   cells.push(strip.drawio);
   const model = element('mxGraphModel', {
-    dx: 0, dy: 0, grid: 0, gridSize: 10, guides: 1, tooltips: 1, connect: 1, arrows: 1, fold: 1, page: 0,
+    dx: 0, dy: 0, grid: 0, gridSize: 10, ...EDITOR, page: 0,
     pageScale: 1, pageWidth: strip.canvas.w, pageHeight: strip.canvas.h, background: palette.background, math: 0, shadow: 0,
   }, element('root', {}, cells.join('')));
   return '<?xml version="1.0" encoding="UTF-8"?>\n'

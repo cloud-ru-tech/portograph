@@ -1,0 +1,30 @@
+portograph: 3
+title: Every class
+meta: {datasource: metrics}
+classes:
+  slow: {line: long-dashed}
+groups:
+  hall: {label: Hall one, meta: {map: hall}}
+  annex: {}
+nodes:
+  isp: {group: hall, class: provider, label: Carrier, icon: cloud}
+  edge: {group: hall, class: router, icon: router, description: border, meta: {job: edge}}
+  mid: {group: hall, class: tbr, icon: switch}
+  ref: {group: hall, class: rr, icon: unknown-name}
+  own: {group: annex, class: house blend, label: "Own class\nof two lines"}
+  hub:
+    group: annex
+    icon: server
+    ports:
+      - {name: up, class: uplink up}
+      - {name: down, class: downlink down}
+      - {name: off, class: mgmt admin-down}
+      - {name: bad, class: lag degraded}
+      - {name: far, class: peer unused, label: Peer, meta: {ifname: peer0}}
+      - {name: lo, class: loopback}
+links:
+  - {from: isp, to: edge, class: dotted, label: one}
+  - {from: edge, to: mid, class: dashed}
+  - {from: mid, to: ref, class: signal, label: two}
+  - {from: own, to: hub.up, class: sync, meta: {capacity: 10}}
+  - {from: ref, to: own, class: slow, label: three}

@@ -1,0 +1,21 @@
+layout: 1
+nodes:
+  gw: 1 1
+  sw: 2 2
+  srv: 4 2
+  ap: 4 3
+  x1: 2 5
+  x2: 2 6
+  x3: 2 7
+ports:
+  sw: W p1 N p3 E p2
+  x1: W eth0
+buses:
+  mesh: h2 S class sync
+links:
+  bent: P W v1
+  trunk: P P
+  up: E P corner
+  diag: S W direct
+  near: E W inline
+  far: S S h4

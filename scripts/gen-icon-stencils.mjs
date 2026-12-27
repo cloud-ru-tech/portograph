@@ -1,13 +1,13 @@
 #!/usr/bin/env node
 /**
- * Generate `src/render/icon-stencil.ts` from `NETWORK_ICON_PATHS` and `ICON_TILE` in `src/render/icons.ts`.
+ * Generate `src/render/icon-stencil.ts` from `NETWORK_ICON_PATHS`, `ICON_TILE` and `handIconTile` in `src/render/icons.ts`.
  * Run directly with Node 26 (no npm needed): `node scripts/gen-icon-stencils.mjs`.
  */
 import { writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { deflateRawSync } from 'node:zlib';
-import { ICON_TILE, NETWORK_ICON_PATHS, iconPath } from '../src/render/icons.ts';
+import { ICON_TILE, NETWORK_ICON_PATHS, handIconTile, iconPath } from '../src/render/icons.ts';
 
 /**
  * Outer stencil stroke width on `<shape>`. draw.io's `getSvgScreenOffset` and `getSvgShapeOffset`
@@ -22,7 +22,7 @@ export const OUTER_STROKE_WIDTH = 8;
 const fmt = value => String(Math.round(value * 10000) / 10000);
 
 /** Convert a 24-unit SVG icon path (`M m L l H h V v A a Z z`) to draw.io stencil path elements in tile space. */
-export function svgPathToStencilCommands(d) {
+export function svgPathToStencilCommands(d, tile = ICON_TILE) {
   let i = 0;
   let x = 0;
   let y = 0;
@@ -30,7 +30,7 @@ export function svgPathToStencilCommands(d) {
   let sy = 0;
   let cmd = '';
   const out = [];
-  const coord = value => fmt(ICON_TILE.inset + ICON_TILE.scale * value);
+  const coord = value => fmt(tile.inset + tile.scale * value);
   const skip = () => {
     while (i < d.length && /[\s,]/.test(d[i])) i++;
   };
@@ -88,7 +88,7 @@ export function svgPathToStencilCommands(d) {
         x = bx + readNumber();
         y = by + readNumber();
         out.push(
-          `<arc rx="${fmt(rx * ICON_TILE.scale)}" ry="${fmt(ry * ICON_TILE.scale)}" x-axis-rotation="${fmt(rot)}" large-arc-flag="${large}" sweep-flag="${sweep}" x="${coord(x)}" y="${coord(y)}"/>`,
+          `<arc rx="${fmt(rx * tile.scale)}" ry="${fmt(ry * tile.scale)}" x-axis-rotation="${fmt(rot)}" large-arc-flag="${large}" sweep-flag="${sweep}" x="${coord(x)}" y="${coord(y)}"/>`,
         );
         break;
       }
@@ -106,15 +106,27 @@ export function svgPathToStencilCommands(d) {
   return out.join('');
 }
 
-/** The uncompressed draw.io stencil XML for one profile icon, derived from `NETWORK_ICON_PATHS` and `ICON_TILE`. */
-export function iconStencilXml(icon, cap = 'butt') {
-  const arcPercent = fmt((ICON_TILE.radius / ICON_TILE.size) * 100);
-  const glyphStroke = fmt(ICON_TILE.strokeWidth * ICON_TILE.scale);
-  const linecap = cap === 'round' ? '<linecap cap="round"/>' : '';
-  return `<shape name="pg" h="${ICON_TILE.size}" w="${ICON_TILE.size}" aspect="fixed" strokewidth="${OUTER_STROKE_WIDTH}">`
-    + `<background><roundrect x="0" y="0" w="${ICON_TILE.size}" h="${ICON_TILE.size}" arcsize="${arcPercent}"/></background>`
-    + `<foreground><fill/><strokewidth width="${glyphStroke}"/>${linecap}<linejoin join="round"/>`
-    + `<path>${svgPathToStencilCommands(iconPath(icon))}</path><stroke/></foreground></shape>`;
+/**
+ * How each table draws the icons: the SVG of an automatic drawing and that of a hand layout have other tiles and strokes.
+ * An SVG path without `stroke-linejoin` has miter joins with a limit of 4, and draw.io has a limit of 10.
+ */
+const ROUND = '<linejoin join="round"/>', MITER = '<linejoin join="miter"/><miterlimit limit="4"/>';
+export const STENCIL_SETS = {
+  butt: { tile: ICON_TILE, pen: ROUND },
+  round: { tile: ICON_TILE, pen: `<linecap cap="round"/>${ROUND}` },
+  hand: { tile: handIconTile(24), pen: MITER },
+  handLegend: { tile: handIconTile(18), pen: MITER },
+};
+
+/** The uncompressed draw.io stencil XML for one profile icon in one of the `STENCIL_SETS`. */
+export function iconStencilXml(icon, set = 'butt') {
+  const { tile, pen } = STENCIL_SETS[set];
+  const arcPercent = fmt((tile.radius / tile.size) * 100);
+  const glyphStroke = fmt(tile.strokeWidth * tile.scale);
+  return `<shape name="pg" h="${tile.size}" w="${tile.size}" aspect="fixed" strokewidth="${OUTER_STROKE_WIDTH}">`
+    + `<background><roundrect x="0" y="0" w="${tile.size}" h="${tile.size}" arcsize="${arcPercent}"/></background>`
+    + `<foreground><fill/><strokewidth width="${glyphStroke}"/>${pen}`
+    + `<path>${svgPathToStencilCommands(iconPath(icon), tile)}</path><stroke/></foreground></shape>`;
 }
 
 const encode = xml => deflateRawSync(Buffer.from(xml, 'utf8'), { level: 9 }).toString('base64');
@@ -122,19 +134,21 @@ const encode = xml => deflateRawSync(Buffer.from(xml, 'utf8'), { level: 9 }).toS
 /** Render the full checked-in TypeScript source for `src/render/icon-stencil.ts`. */
 export function renderIconStencilModule() {
   const keys = Object.keys(NETWORK_ICON_PATHS);
-  const table = cap => keys.map(key => `  ${key}: '${encode(iconStencilXml(key, cap))}',`).join('\n');
+  const table = set => keys.map(key => `  ${key}: '${encode(iconStencilXml(key, set))}',`).join('\n');
   return `/**
  * Native draw.io vector stencils for the profile icons in \`src/render/icons.ts\`.
  *
- * Generated by \`node scripts/gen-icon-stencils.mjs\` from \`NETWORK_ICON_PATHS\` and \`ICON_TILE\`.
- * Node icons use butt caps and legend swatches use round caps, matching the SVG renderers.
+ * Generated by \`node scripts/gen-icon-stencils.mjs\` from \`NETWORK_ICON_PATHS\`, \`ICON_TILE\` and \`handIconTile\`.
+ * In an automatic drawing node icons use butt caps and legend swatches use round caps, matching the SVG renderers. The
+ * icons of a hand layout have the smaller corners and the larger glyph of its SVG.
  * Outer \`strokewidth="${OUTER_STROKE_WIDTH}"\` keeps draw.io's scaled parity even (0 px screen offset) at
  * 0.5x, 0.75x, 1x, 1.25x, 1.5x, 2x and 3x. It does not change the painted glyph stroke or the cell bounds.
  *
  * \`test/auto-icon-stencil.test.ts\` inflates every entry and fails if it differs from the generator output.
  */
 
-export type StencilCap = 'butt' | 'round';
+/** The tables: \`butt\` and \`round\` for an automatic drawing, \`hand\` and \`handLegend\` for a hand layout. */
+export type StencilSet = 'butt' | 'round' | 'hand' | 'handLegend';
 
 /** Precomputed raw-deflated base64 stencils for node icons (butt line caps). */
 export const ICON_STENCILS: Readonly<Record<string, string>> = {
@@ -146,15 +160,26 @@ export const LEGEND_ICON_STENCILS: Readonly<Record<string, string>> = {
 ${table('round')}
 };
 
+/** Precomputed raw-deflated base64 stencils for the node icons of a hand layout. */
+export const HAND_ICON_STENCILS: Readonly<Record<string, string>> = {
+${table('hand')}
+};
+
+/** Precomputed raw-deflated base64 stencils for the legend of a hand layout. */
+export const HAND_LEGEND_ICON_STENCILS: Readonly<Record<string, string>> = {
+${table('handLegend')}
+};
+const TABLES = { butt: ICON_STENCILS, round: LEGEND_ICON_STENCILS, hand: HAND_ICON_STENCILS, handLegend: HAND_LEGEND_ICON_STENCILS };
+
 /** The draw.io \`shape\` style value for a profile icon, falling back to \`default\` for unknown names. */
-export const iconStencilShape = (icon: string, cap: StencilCap = 'butt'): string => {
-  const table = cap === 'round' ? LEGEND_ICON_STENCILS : ICON_STENCILS;
+export const iconStencilShape = (icon: string, set: StencilSet = 'butt'): string => {
+  const table = TABLES[set];
   return \`stencil(\${table[Object.hasOwn(table, icon) ? icon : 'default']!})\`;
 };
 
 /** The draw.io style keys for a native vector profile icon (fill = tile, stroke = glyph). */
-export const profileIconStyle = (icon: string, fill: string, glyph: string, cap: StencilCap = 'butt') => ({
-  shape: iconStencilShape(icon, cap),
+export const profileIconStyle = (icon: string, fill: string, glyph: string, set: StencilSet = 'butt') => ({
+  shape: iconStencilShape(icon, set),
   fillColor: fill,
   strokeColor: glyph,
   aspect: 'fixed',

@@ -6,7 +6,8 @@ import type { Geometry, Box } from '../geometry/types.js';
 import type { InputDocument } from '../schema.js';
 import { FONT_FAMILY, measureText, RENDER_FONTS } from '../text/index.js';
 import { authorClass, classes, element, escapeText, num } from './xml.js';
-import { iconPath } from './icons.js';
+import { handIconTile, iconPath } from './icons.js';
+import { boxBaselines } from './port-text.js';
 import { HAND_STROKE_WIDTH, PAINT, RADII, sheetPaint } from './paint.js';
 import { backdropColour } from './network-theme.js';
 import { makeScene } from './scene.js';
@@ -17,7 +18,7 @@ const rect = (box: Box, attributes: Parameters<typeof element>[1]) => element('r
 function text(value: string, box: Box, size: number, fill: string, align: 'start' | 'middle' | 'end' = 'middle', weight: 400 | 700 = 400, klass?: string): string {
   const measured = measureText(value, { fontSize: size, weight });
   const x = align === 'start' ? box.x : align === 'end' ? box.x + box.w : box.x + box.w / 2;
-  const y = box.y + (box.h - measured.height) / 2 + measured.ascent;
+  const y = boxBaselines(measured, box).first;
   return element('text', { class: klass, fill, 'font-size': size, 'font-weight': weight, 'text-anchor': align },
     measured.lines.map((line, i) => element('tspan', { x, y: y + i * measured.lineHeight }, escapeText(line))).join(''));
 }
@@ -72,8 +73,9 @@ export function renderSvgScene(input: InputDocument, geometry: Geometry, scene: 
     const content = input.nodes[node.id]!, style = paint.node(content.class), placed = { label: node.label.box, icon: node.icon };
     let children = rect(node.box, { class: 'node-body', rx: RADII.node, fill: style.fill, stroke: style.stroke, 'stroke-width': HAND_STROKE_WIDTH.node });
     if (placed.icon) {
-      children += rect(placed.icon, { class: 'icon-tile', rx: RADII.tile, fill: style.tile.fill, stroke: style.tile.stroke });
-      children += element('path', { class: 'node-icon', d: iconPath(node.iconName ?? content.icon!), transform: `translate(${num(placed.icon.x + 2)} ${num(placed.icon.y + 2)}) scale(${(placed.icon.w - 4) / 24})`, fill: 'none', stroke: style.glyph, 'stroke-width': 1.5 });
+      const tile = handIconTile(placed.icon.w);
+      children += rect(placed.icon, { class: 'icon-tile', rx: tile.radius, fill: style.tile.fill, stroke: style.tile.stroke });
+      children += element('path', { class: 'node-icon', d: iconPath(node.iconName ?? content.icon!), transform: `translate(${num(placed.icon.x + tile.inset)} ${num(placed.icon.y + tile.inset)}) scale(${tile.scale})`, fill: 'none', stroke: style.glyph, 'stroke-width': tile.strokeWidth });
     }
     children += text(node.label.text, placed.label, scene.style.nodeFont.fontSize, style.text, node.textAlign ?? 'middle', scene.style.nodeFont.weight ?? 400, 'node-label');
     if (node.description) children += text(node.description.text, node.description.box, scene.style.descriptionFont.fontSize, PAINT.node.description, node.textAlign ?? 'middle', scene.style.descriptionFont.weight ?? 400, 'node-description');
@@ -106,11 +108,11 @@ export function renderSvgScene(input: InputDocument, geometry: Geometry, scene: 
       (link.direct ? '' : rect(box, { fill: PAINT.background, rx: 2 })) + text(link.link.label, box, RENDER_FONTS.link.fontSize, PAINT.link.label));
   }).join('');
   const legend = scene.legend ? element('g', {class:'legend'}, scene.legend.entries.map(entry => {
-    const np=paint.node(entry.value),lp=paint.link(entry.value);
+    const np=paint.node(entry.value),lp=paint.link(entry.value),tile=handIconTile(LS.swatch-6);
     const swatch=entry.kind==='node'
       ? rect({x:entry.x,y:entry.y,w:LS.swatch,h:LS.swatch},{rx:3,fill:np.fill,stroke:np.stroke})
-        + (entry.icon ? rect({x:entry.x+3,y:entry.y+3,w:LS.swatch-6,h:LS.swatch-6},{rx:2,fill:np.tile.fill,stroke:np.tile.stroke})
-        + element('path',{class:'legend-icon',d:iconPath(entry.icon!),transform:`translate(${entry.x+5} ${entry.y+5}) scale(${(LS.swatch-10)/24})`,fill:'none',stroke:np.glyph,'stroke-width':1.5}) : '')
+        + (entry.icon ? rect({x:entry.x+3,y:entry.y+3,w:tile.size,h:tile.size},{rx:tile.radius,fill:np.tile.fill,stroke:np.tile.stroke})
+        + element('path',{class:'legend-icon',d:iconPath(entry.icon!),transform:`translate(${entry.x+3+tile.inset} ${entry.y+3+tile.inset}) scale(${tile.scale})`,fill:'none',stroke:np.glyph,'stroke-width':tile.strokeWidth}) : '')
       : entry.kind==='port'
       ? (pp=>rect({x:entry.x,y:entry.y+LS.swatch/2-5,w:LS.swatch,h:10},{class:'pill',rx:RADII.pill,fill:pp.fill,stroke:pp.stroke,'stroke-width':1,'stroke-dasharray':pp.dash,opacity:pp.opacity}))(paint.port(undefined,entry.value))
       : element('line',{x1:entry.x,y1:entry.y+LS.swatch/2,x2:entry.x+LS.swatch,y2:entry.y+LS.swatch/2,stroke:lp.stroke,'stroke-width':HAND_STROKE_WIDTH.link,'stroke-dasharray':lp.dash,'stroke-linecap':lp.cap,opacity:lp.opacity});
