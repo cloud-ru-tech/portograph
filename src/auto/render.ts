@@ -18,6 +18,7 @@ import type { Body, Caption, Drawing, Point, Rect, Terminal, Wire } from './type
 
 import { paint, mediaStyles, type Paint, type AutoTheme } from './snack.js';
 import { iconPath } from '../render/icons.js';
+import { profileIconStyle } from '../render/icon-stencil.js';
 import { legend } from './legend.js';
 import { content, sizedName, startInset, textLines } from './name-box.js';
 import { NOTE_FONT } from './network.js';
@@ -550,11 +551,9 @@ export function renderAutoDrawio(d: Drawing, theme: AutoTheme='auto', source?: B
           style:style({...native.shape,...FIXED})},anchoredGeometry(native.box,b,{x:0.5,y:0})));
         continue;
       }
-      const icon=element('svg',{xmlns:'http://www.w3.org/2000/svg',width:24,height:24,viewBox:'0 0 24 24'},
-        glyph(b,paint(theme,'svg')));
       const mark=bound.icon(b);
       cells.push(object(claim(mark.cell),'',mark.attributes,{parent:id,vertex:1,
-        style:style({shape:'image',image:'data:image/svg+xml,'+encodeURIComponent(icon),imageAspect:0,...FIXED})},
+        style:style({...profileIconStyle(key,palette.tile(b),palette.glyph),...FIXED})},
         anchoredGeometry(tile,b,{x:0.5,y:0})));
     }
   }

@@ -7,6 +7,7 @@ import {wirePath, pinPath, type SvgAppearance, type cellAppearance} from './appe
  */
 import { authorClass } from '../render/classes.js';
 import { iconPath } from '../render/icons.js';
+import { profileIconStyle } from '../render/icon-stencil.js';
 import { NETWORK_LINK_CLASSES, NETWORK_NODE_CLASSES, NETWORK_PORT_ROLES, linkStyleClass, nodeClassStyle, washToken } from '../render/network-theme.js';
 import { element, escapeText, num } from '../render/xml.js';
 import { FONT_FAMILY, measureText } from '../text/index.js';
@@ -81,8 +82,6 @@ function token(value: string): string {
 
 /** One line of text: a line break in a class name becomes a space. */
 const oneLine = (text: string): string => text.replace(/\s*[\r\n]+\s*/g, ' ');
-/** An embedded image has one colour for each mode: the light value of a `light-dark()` pair. */
-const lightOf = (colour: string): string => /^light-dark\(([^,]+),/.exec(colour)?.[1] ?? colour;
 /** An SVG dash list as draw.io and SVG both read it, or `undefined` for a solid line. */
 const dashes = (value: string | undefined): string | undefined =>
   value === undefined || value.trim() === 'none' ? undefined : value.trim().split(/[\s,]+/).filter(Boolean).join(' ');
@@ -262,11 +261,7 @@ function drawioEntry(entry: Placed, legend: Rect, palette: Paint, icons?:string,
         style:style({...native.shape,...FIXED})},relative(native.box,row)));
       return cells.join('');
     }
-    // One image for the tile and its glyph, in the light colours, as the node tiles of the file are.
-    const image = element('svg', { xmlns: 'http://www.w3.org/2000/svg', width: 24, height: 24, viewBox: '0 0 24 24' },
-      element('rect', { width: 24, height: 24, rx: 4, fill: lightOf(entry.tile.fill) })
-      + element('g', { transform: 'translate(3 3) scale(0.75)' }, glyphPath(entry.icon!, lightOf(entry.tile.glyph))));
-    swatch({ shape: 'image', image: 'data:image/svg+xml,' + encodeURIComponent(image), imageAspect: 0 });
+    swatch(profileIconStyle(entry.icon!, entry.tile.fill, entry.tile.glyph));
   } else {
     swatch({ ...(ink.radius ? { rounded: 1, absoluteArcSize: 1, arcSize: 2 * ink.radius } : { rounded: 0 }),
       fillColor: ink.fill, strokeColor: ink.stroke, strokeWidth: ink.width, ...dashed,
