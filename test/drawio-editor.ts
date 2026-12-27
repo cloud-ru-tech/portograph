@@ -81,3 +81,12 @@ export class Edit {
   }
   text(): string { return new XMLSerializer().serializeToString(this.doc as never); }
 }
+
+/** Fold a frame as drawio does: it gets the size of its title, and its open size goes to `alternateBounds`. */
+export function fold(edit: Edit, id: string) {
+  const g = edit.geometry(id), open = edit.doc.createElement('mxRectangle');
+  for (const [k, v] of [['x', g.getAttribute('x')], ['y', g.getAttribute('y')], ['width', g.getAttribute('width')], ['height', g.getAttribute('height')], ['as', 'alternateBounds']]) open.setAttribute(k!, v!);
+  g.appendChild(open);
+  g.setAttribute('width', '110'); g.setAttribute('height', '22');
+  edit.cell(id).setAttribute('collapsed', '1');
+}

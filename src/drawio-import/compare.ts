@@ -13,7 +13,8 @@
 import { endpointPort, within } from '../layout-file/ends.js';
 import { cellText } from '../layout-file/serialize.js';
 import { portSlotOwner } from '../layout-file/types.js';
-import type { PillPlace } from './ports.js';
+import type { PillEdit } from './ports.js';
+import { alongAfter } from '../render/drawio-cells.js';
 import { endSide, pillPlace } from './ports.js';
 import { iconPath } from '../render/icons.js';
 import { sameDrawioValue } from '../render/drawio-colour.js';
@@ -82,8 +83,8 @@ export interface CompareInput {
   changed: (id: string) => boolean;
   /** The number of an original track after insertions during the snap. */
   originalTrack: (axis: 'rows' | 'cols', n: number) => number;
-  /** Only accepted centres participate in the edited order on a frame. */
-  framePlaces: ReadonlyMap<string, PillPlace>;
+  /** The pills with a place that the import accepted, and if a person dragged them there. Only these have an edited order. */
+  pillEdits: ReadonlyMap<string, PillEdit>;
   /** Property and cell pairs already reported while reading the layout. */
   reported: ReadonlySet<string>;
   /** The file has no `pg-legend` (an older export): a missing legend cell is not a report. */
@@ -336,34 +337,39 @@ export function compareRenders(c: CompareInput) {
     const owner = pillOwner.get(id)!;
     const frame = groups.has(owner);
     const place = (cells: Map<string, DrawioCell>) => {
-      const at = (k: string) => frame && cells === c.E ? c.framePlaces.get(k) : pillPlace(cells, owner, k, frame);
+      const at = (k: string) => cells === c.E ? c.pillEdits.get(k)?.place : pillPlace(cells, owner, k, frame);
       const me = at(id);
       if (!me) return undefined;
       const rank = [...pills].filter(k => {
-        if (pillOwner.get(k) !== owner || (frame && !c.framePlaces.has(k))) return false;
+        if (pillOwner.get(k) !== owner || (frame && !c.pillEdits.has(k))) return false;
         const p = at(k);
         return p && p.side === me.side && p.along < me.along;
       }).length;
       return { ...me, rank };
     };
+    // A pill with no accepted place has its report from the reading, or is gone.
+    const edit = c.pillEdits.get(id);
+    if (!edit?.dragged) return;
     const o = place(c.O), e = place(c.E), r = place(c.R);
-    if (!o || !e || !r || (near(o.rel[0], e.rel[0], e.same) && near(o.rel[1], e.rel[1], e.same))) return;
+    if (!o || !e || !r) return;
     if (frame) {
       const box = absoluteBox(c.E, id)!;
       const hit = [...pills].find(k => {
         if (k === id || pillOwner.get(k) !== owner) return false;
-        if (!c.framePlaces.has(k)) return false;
+        if (!c.pillEdits.has(k)) return false;
         const other = absoluteBox(c.E, k);
         return other && overlap(box, other);
       });
       if (hit) { say('port', id, `the pill overlaps ${hit} in drawio, but each port has its own slot`); return; }
-      // A drag within one rank can exchange a port with a gap. If the
-      // slot did not follow it, the layout cannot express that distance.
-      if (e.side === o.side && e.rank === o.rank && e.side === r.side && e.rank === r.rank &&
-          !near(e.along, o.along, e.same) && !near(e.along, r.along)) {
-        say('port', id, `the pill moved along side ${e.side} in drawio, but the layout places it at its slot`);
-        return;
-      }
+    }
+    // A drag within one rank can exchange a port with a gap. If the slot did not follow it, the layout cannot express that
+    // distance. The slot of the result counts where it is on the edited size of the side. The absolute pill of a node, in an
+    // older file, compares by its side and rank only.
+    if ((frame || e.relative) && e.side === o.side && e.rank === o.rank && e.side === r.side && e.rank === r.rank) {
+      const slot = e.relative ? alongAfter(r.along, r.length, e.length) : r.along;
+      if (!edit.slotted && !near(e.along, slot) && (e.relative || !near(e.along, o.along, e.same))) say('port', id, `the pill moved along side ${e.side} in drawio, but the layout places it at its slot`);
+      else if (!frame && !near(e.off, r.off)) say('port', id, `the pill moved across side ${e.side} in drawio, but the layout places it on the side`);
+      return;
     }
     if (e.side !== r.side || e.rank !== r.rank) say('port', id, `the pill is number ${e.rank + 1} on side ${e.side} in drawio, but number ${r.rank + 1} on side ${r.side} in the layout`);
   }
@@ -397,11 +403,19 @@ export function compareRenders(c: CompareInput) {
       const at: Point = [box.x + Number(fx) * box.w + Number(cell.style.get(`${p}Dx`) ?? 0), box.y + Number(fy) * box.h + Number(cell.style.get(`${p}Dy`) ?? 0)];
       return { at, ...endSide(cells, ends[k]!, anchors[k]!, at), rel: [at[0] - box.x, at[1] - box.y] };
     };
+    /** A link on a node port starts at the edge of the pill. The comparison of two lines starts them at the side of the node, so
+     * the size of the pill does not count. */
+    const stub = (cells: Map<string, DrawioCell>, k: 0 | 1, { at, side }: { at: Point; side: Side }): Point[] => {
+      const end = ends[k]!, box = 'node' in end && anchors[k] !== end.node ? absoluteBox(cells, end.node) : undefined;
+      if (!box) return [];
+      return [across(side) ? [side === 'W' ? box.x : box.x + box.w, at[1]] : [at[0], side === 'N' ? box.y : box.y + box.h]];
+    };
     let ends_changed = false, floating = false;
     for (const k of [0, 1] as const) {
       // Compare both pin styles on the same box. A resize changes the
-      // absolute pin and can tilt the line to its unchanged waypoints.
-      const te = terminal(c.E, e, k), to = terminal(portFrames.size ? c.E : c.O, o, k), tr = r && terminal(c.R, r, k);
+      // absolute pin and can tilt the line to its unchanged waypoints. A port that a person makes wider is no edit of its link.
+      const onPort = anchors[k]!.startsWith('pg:port:');
+      const te = terminal(c.E, e, k), to = terminal(portFrames.size || onPort ? c.E : c.O, o, k), tr = r && terminal(c.R, r, k);
       if (!te && to && absoluteBox(c.E, anchors[k]!)) {
         ends_changed = floating = true;
         const reason = ports[k] ? `the layout keeps the declared port ${ports[k]}`
@@ -411,15 +425,12 @@ export function compareRenders(c: CompareInput) {
       }
       if (!te || !to || (near(te.rel[0], to.rel[0], 0.5) && near(te.rel[1], to.rel[1], 0.5))) continue;
       ends_changed = true;
-      if (ports[k]) {
-        const end = ends[k]!;
-        if ('group' in end && (!tr || !near(te.rel[0], tr.rel[0]) || !near(te.rel[1], tr.rel[1]))) {
-          const other = ends[1 - k]!;
-          const inward = within(c.input, end.group, 'group' in other ? other.group : other.node);
-          say('end', id, `the ${k === 0 ? 'from' : 'to'} pin moved in drawio; the layout keeps the ${inward ? 'inward' : 'outward'} end on ${ports[k]}`);
-        }
-        continue;
+      if (onPort && (!tr || !near(te.rel[0], tr.rel[0]) || !near(te.rel[1], tr.rel[1]))) {
+        const end = ends[k]!, other = ends[1 - k]!, port = anchors[k]!.replace('pg:port:', '');
+        const kept = 'node' in end ? `the end on the port ${port}` : `the ${within(c.input, end.group, 'group' in other ? other.group : other.node) ? 'inward' : 'outward'} end on ${port}`;
+        say('end', id, `the ${k === 0 ? 'from' : 'to'} pin moved in drawio; the layout keeps ${kept}`);
       }
+      if (onPort || ports[k]) continue;
       if (te.off > PX) say('end', id, `the ${k === 0 ? 'from' : 'to'} end is ${round(te.off)} px off the side of its node in drawio; a link end is on the side`);
       else if (tr && te.side !== tr.side) say('end', id, `the ${k === 0 ? 'from' : 'to'} end is on side ${te.side} in drawio, but on side ${tr.side} in the layout`);
     }
@@ -433,7 +444,7 @@ export function compareRenders(c: CompareInput) {
     else if (pathChanged || ends_changed || formChanged) {
       const sig = (cells: Map<string, DrawioCell>, cell: DrawioCell, space: Space) => {
         const a = terminal(cells, cell, 0), b = terminal(cells, cell, 1), pts = edgePoints(cells, cell);
-        const line = [...(a ? [a.at] : []), ...pts, ...(b ? [b.at] : [])];
+        const line = [...(a ? stub(cells, 0, a) : []), ...(a ? [a.at] : []), ...pts, ...(b ? [b.at] : []), ...(b ? stub(cells, 1, b) : [])];
         return { sides: `${a?.side ?? '?'} ${b?.side ?? '?'}`, straight: pts.length === 0, channels: channelsOf(line, space) };
       };
       const se = sig(c.E, e, c.edited), sr = sig(c.R, r, c.rendered);
@@ -445,7 +456,7 @@ export function compareRenders(c: CompareInput) {
         // draws straight. Compare the drawn lines in pixels, the edited one moved into the grid of the result.
         const drawn = (cells: Map<string, DrawioCell>, cell: DrawioCell) => {
           const a = terminal(cells, cell, 0), b = terminal(cells, cell, 1);
-          return a && b ? drawnLine(a.at, edgePoints(cells, cell), b.at, cell.style, a.side, b.side) : undefined;
+          return a && b ? [...stub(cells, 0, a), ...drawnLine(a.at, edgePoints(cells, cell), b.at, cell.style, a.side, b.side), ...stub(cells, 1, b)] : undefined;
         };
         const le = drawn(c.E, e), lr = drawn(c.R, r);
         if (le && lr) {

@@ -7,7 +7,7 @@ import { stringifyLayout } from '../src/layout-file/serialize.js';
 import { routeLayout } from '../src/route/index.js';
 import { renderDrawio } from '../src/render/drawio.js';
 import { importDrawio } from '../src/drawio-import/index.js';
-import { Edit } from './drawio-editor.js';
+import { Edit, fold } from './drawio-editor.js';
 
 const SHEET = 'test/fixtures/drawio-import/form-1/every-route', PORTS = 'test/fixtures/group-ports/import-keeps-frame-slots';
 const open = async (source: string) => {
@@ -16,14 +16,6 @@ const open = async (source: string) => {
   const edit = new Edit(renderDrawio(input, routed.geometry, routed.routes, { layout }));
   return { input, edit, canonical: stringifyLayout(resolved), read: () => importDrawio(input, edit.text()) };
 };
-/** Fold a frame as drawio does: the cell gets the size of its title, and `alternateBounds` keeps the open size. */
-function fold(edit: Edit, id: string) {
-  const g = edit.geometry(id), open = edit.doc.createElement('mxRectangle');
-  for (const [k, v] of [['x', g.getAttribute('x')], ['y', g.getAttribute('y')], ['width', g.getAttribute('width')], ['height', g.getAttribute('height')], ['as', 'alternateBounds']]) open.setAttribute(k!, v!);
-  g.appendChild(open);
-  g.setAttribute('width', '110'); g.setAttribute('height', '22');
-  edit.cell(id).setAttribute('collapsed', '1');
-}
 /** Put a port in another cell as drawio does when a person drops it there: it stays relative, so it jumps. */
 const drop = (edit: Edit, id: string, parent: string) => edit.cell(id).setAttribute('parent', parent);
 
@@ -145,7 +137,7 @@ describe('import-drawio reads a link in its frame and on its ports', () => {
     const s = await open(SHEET), text = s.edit.text();
     expect(text).toContain(' pg-form="2"');
     const { layout, reports } = await importDrawio(s.input, text.replace(' pg-form="2"', ''));
-    expect(reports[0]).toMatch(/^origin pg:root: the file has cells of a newer form but no pg-form/);
+    expect(reports[0]).toMatch(/^origin pg:root: the root has no pg-form, but the cells are those of an export with pg-form="2"/);
     expect(checkLayoutText(s.input, layout).errors).toEqual([]);
   });
 });

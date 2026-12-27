@@ -829,9 +829,8 @@ describe('review 13: an owner edit is never lost in silence', () => {
   it('4: a moved pill on a node that did not move gives a valid layout', async () => {
     const input = sheet('g: {}', '  a: {group: g, ports: [p]}\n  b: {group: g}\n', '  - [a.p, b]\n');
     const edit = new Edit(await exportDrawio(input, 'layout: 1\nnodes: {a: 1 1, b: 3 1}\nports: {a: E p}\nlinks: {a.p~b: P N}\n'));
-    const a = edit.box('a'), pill = edit.geometry('pg:port:a.p#1');
-    pill.setAttribute('x', String(a.w / 2 - Number(pill.getAttribute('width')) / 2));
-    pill.setAttribute('y', String(-Number(pill.getAttribute('height')) / 2));
+    const a = edit.box('a');
+    edit.centreAt('pg:port:a.p#1', a.x + a.w / 2, a.y);
     const result = await importDrawio(input, edit.text());
     expect(line(result.layout, 'a', 'ports')).toBe('N p');
     expect(result.errors).toEqual([]);

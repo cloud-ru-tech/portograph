@@ -1,0 +1,4 @@
+portograph: 3
+groups: {g: {}}
+nodes: {a: {group: g, ports: [p,p]}, b: {group: g}}
+links: [[a.p,b]]

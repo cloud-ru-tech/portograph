@@ -72,10 +72,13 @@ export async function importDrawio(authored: InputDocument, drawio: string, opti
   // The file is compared with an export in its own form, so the comparison never sees two forms.
   const form = root?.['pg-form'];
   if (form !== undefined && form !== HAND_FORM) throw new Error(`the drawio file has the form ${JSON.stringify(form)}, which this version does not know; import it with the version that exported it, or a later one`);
-  const write = form === undefined ? renderFormOne : renderDrawio;
+  const seen = formOfCells(edited), older = (seen ?? (form === undefined ? 'older' : 'present')) === 'older', write = older ? renderFormOne : renderDrawio;
+  const origin = older === (form === undefined) ? [] : [older
+    ? `origin pg:root: the root has pg-form=${JSON.stringify(form)}, but the cells are those of an export of 0.8.1 or earlier; the import reads them so`
+    : `origin pg:root: the root has no pg-form, but the cells are those of an export with pg-form="${HAND_FORM}"; the import reads them so`];
   // Before measured line breaks, only draw.io wrapped names. Use the same
   // sizing for both routes and all edit inference without changing the source.
-  const legacy = root?.['pg-node-whitespace'] === undefined;
+  const legacy = older && root?.['pg-node-whitespace'] === undefined;
   const input = legacy ? { ...authored, sheet: { ...authored.sheet, nodeLabelWrap: 0 } } : authored;
   const check = checkLayoutText(input, carried);
   if (!check.resolved) throw new Error(`the layout in the drawio file does not fit the input file: ${check.errors[0]?.path} ${check.errors[0]?.message}`);
@@ -122,7 +125,7 @@ export async function importDrawio(authored: InputDocument, drawio: string, opti
   const placements = new Map([...original.nodes, ...original.groups].map(({ id }) => [id, placement(id)]));
   const changed = (id: string) => placements.get(id)!.changed;
   const titles = groupTitles(input, original, geometry, reference, edited);
-  const { ports: readPortsResult, changed: portsChanged, reports: portReports, framePlaces } = readPorts(original, geometry, reference, edited);
+  const { ports: readPortsResult, changed: portsChanged, reports: portReports, pillEdits } = readPorts(original, geometry, reference, edited);
 
   // Where an edit of a node or of a port list breaks the layout check, and no link or group step corrects it, that
   // node keeps its carried cell (or port list). Each step back is a report.
@@ -152,10 +155,7 @@ export async function importDrawio(authored: InputDocument, drawio: string, opti
     state = attempt();
   }
 
-  // The first form has no relative cell, and draw.io does not make one.
-  const unmarked = form === undefined && [...reference.keys()].some(id => !groupIds.has(id) && edited.get(id)?.vertex && edited.get(id)?.geometry?.relative && !reference.get(id)?.geometry?.relative)
-    ? ['origin pg:root: the file has cells of a newer form but no pg-form; that attribute was deleted in drawio, so the reports of this import are not reliable; put pg-form back, or start from a new export'] : [];
-  const reports = [...unmarked, ...missingGeometry, ...portReports, ...state.reports];
+  const reports = [...origin, ...missingGeometry, ...portReports, ...state.reports];
   if ((drawio.match(/<diagram\b/g) ?? []).length > 1) reports.push('pages pg:diagram: the import reads only the first page of the drawio file; the other pages are not read');
   const reverts = new Map<string, number>();
   const restored = hasFramePorts ? state.check.resolved ?? original : original;
@@ -192,7 +192,7 @@ export async function importDrawio(authored: InputDocument, drawio: string, opti
   for (const id of keptFrames) reported.add(`frame ${id}`);
   const exact = resolved === original;
   const comparison = compareRenders({
-    input, original, result: resolved, O: reference, E: edited, R: final, reported, changed, legendUnknown, framePlaces,
+    input, original, result: resolved, O: reference, E: edited, R: final, reported, changed, legendUnknown, pillEdits,
     originalTrack: (axis, n) => exact ? n : state[axis].number(state[axis].oldTrack(n)),
     edited: exact ? { rows: new Locator(bands(geometry.rows, offset[1])), cols: new Locator(bands(geometry.cols, offset[0])) }
       : { rows: new Locator(state.rows.bands()), cols: new Locator(state.cols.bands()) },
@@ -431,6 +431,28 @@ export async function importDrawio(authored: InputDocument, drawio: string, opti
 }
 
 const issueText = (e: LayoutIssue) => `${e.severity} ${e.code} ${e.path}: ${e.message}`;
+
+/** The form that the cells show, whatever the root says, or undefined when they do not show it. Each fact here is about all cells
+ * of a kind, and the facts do not depend on each other. One of them can come from an edit, so two must agree, and more than
+ * speak for the other form. A small file can have too few of them: then the root decides. */
+function formOfCells(cells: Map<string, DrawioCell>): 'older' | 'present' | undefined {
+  const all = [...cells.values()], some = (list: DrawioCell[], test: (c: DrawioCell) => boolean) => list.length > 0 && list.every(test);
+  const kind = (k: string) => all.filter(c => c.attrs['pg-kind'] === k), links = kind('link'), bodies = [...kind('node'), ...kind('group')];
+  const parts = all.filter(c => c.vertex && /^pg:(?:port|icon|description):/.test(c.id)), legend = all.some(c => c.id.startsWith('pg:legend:'));
+  const onPort = links.flatMap(c => (['from', 'to'] as const).flatMap(end => {
+    const [node, port] = c.attrs[`pg-${end}`]?.split(':') ?? [];
+    return port === undefined || cells.get(node!)?.attrs['pg-kind'] !== 'node' ? [] : [(end === 'from' ? c.source : c.target) ?? ''];
+  }));
+  const present = [
+    cells.has('pg:legend'), some(bodies, c => c.style.has('points')), some(parts, c => c.geometry?.relative === true),
+    some(links, c => c.attrs.tags !== undefined), onPort.length > 1 && onPort.every(id => id.startsWith('pg:port:')),
+  ].filter(Boolean).length;
+  const older = [
+    legend && !cells.has('pg:legend'), some(bodies, c => !c.style.has('points')), some(parts, c => c.geometry?.relative === false),
+    some(links, c => c.attrs.tags === undefined), onPort.length > 1 && !onPort.some(id => id.startsWith('pg:port:')), all.some(c => c.id.startsWith('pg:dot:')),
+  ].filter(Boolean).length;
+  return present > 1 && present > older ? 'present' : older > 1 && older > present ? 'older' : undefined;
+}
 
 /** draw.io takes a link end off a port that a person deletes. The edit is the port, which has its own report, and the link keeps
  * its end. An end that leaves a port that is still there, or goes to another cell, is a reconnection. */
