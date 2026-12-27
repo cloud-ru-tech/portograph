@@ -221,6 +221,8 @@ Readers that expect `pg-node` on every named port must add support for `pg-group
 
 A link that ends on an anonymous port attaches to the node cell. A link with an unnamed group
 end attaches to the group cell. The connector paints the dot of that end, so no cell stands for the end.
+A node cell has a connection point (`points`) at each place where a link attaches to it, so a moved end can snap back. The file also
+turns on the hover arrows of draw.io (`arrows="1"`), which start a new link. A group cell has no connection point (`points=[]`).
 The link keeps its YAML direction, `pg-id`, `pg-from`, `pg-to`, class, metadata and label.
 
 A dot that no link ends on is a locked mark, a child of its owner, with the id

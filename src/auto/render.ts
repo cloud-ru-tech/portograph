@@ -534,7 +534,20 @@ export function renderAutoDrawio(d: Drawing, theme: AutoTheme='auto', source?: B
   const busText = new Map(d.items.filter(b => b.mesh).map(b => [b.id,
     [b.title.text, ...b.mesh!.map(([id, from, to]) => `${bound.linkId(id)}: ${from} – ${to}`)].join('\n')]));
 
-  const paths = storedLines(d, ix.pins), { order, parents } = drawioTree(d, paths);
+  const paths = storedLines(d, ix.pins), { order, parents } = drawioTree(d, paths), ends = frameEnds(d.items);
+  /** The place of end `k` of a link, as fractions of the box of the cell that it attaches to: the port, or the owner of a dot. */
+  const endPlace = (w: Wire, k: 0 | 1): readonly [number, number] => {
+    const [pin, far] = (k ? [w.to, w.from] : [w.from, w.to]).map(id => ix.pins.get(id)!) as [Terminal, Terminal];
+    if (isOuterEnd(w, k)) return outerPin[onLinkSide(pin, ends.inward(pin, far)).side];
+    const p = paths.get(w.id)!.at(-k)!, box: Rect = isDot(pin) ? ix.items.get(pin.owner)! : pin;
+    return [fraction(p.x, box.x, box.w), fraction(p.y, box.y, box.h)];
+  };
+  /** The places on each body where a link attaches, each one time, from the top to the bottom and from the left to the right. */
+  const attached = new Map<string, (readonly [number, number])[]>();
+  for (const w of d.links) for (const k of [0, 1] as const) {
+    const pin = ix.pins.get(k ? w.to : w.from)!, [x, y] = endPlace(w, k), places = attached.get(pin.owner) ?? [];
+    if (isDot(pin) && !places.some(q => q[0] === x && q[1] === y)) attached.set(pin.owner, [...places, [x, y] as const].sort((a, b) => a[1] - b[1] || a[0] - b[0]));
+  }
   for (const b of order) {
     const group = b.kind === 'group';
     if (b.mesh) {
@@ -569,10 +582,11 @@ export function renderAutoDrawio(d: Drawing, theme: AutoTheme='auto', source?: B
         ...(b.duoId ? {dashed:1,dashPattern:'5 3',fixDash:1} : {}),
         ...css(bodyPath(b)), ...css(bodyPath(b,true),true),
         // A group folds, and draw.io sizes the folded frame to its title. A duo does not: its title is a child cell, which a
-        // fold would hide. A frame has no connection points of its own. A node takes no drop, so a node or a shape dropped
-        // on it goes into the frame. Its `shape` is what a pill names in `targetShapes`: a pill that a person drags inside
+        // fold would hide. A frame has no connection points: near its title they would start a link. A node has one
+        // where each of its links attaches, so a moved end snaps back, and the hover arrows start a link elsewhere. It takes
+        // no drop, so a node or a shape dropped on it goes into the frame. Its `shape` is what a pill names in `targetShapes`: a pill that a person drags inside
         // its node stays there.
-        ...(group ? { container: 1, recursiveResize: 0, collapsible: b.duoId ? 0 : 1, points: '[]' } : { dropTarget: 0, shape: 'rectangle' }),
+        ...(group ? { container: 1, recursiveResize: 0, collapsible: b.duoId ? 0 : 1, points: '[]' } : { dropTarget: 0, shape: 'rectangle', points: JSON.stringify((attached.get(b.id) ?? []).map(at => [...at, 0])) }),
       }),
     }, rectGeometry(b, originOf(b.parent), title.offset)));
     const {box,tile,subtitle}=content(b);
@@ -655,24 +669,22 @@ export function renderAutoDrawio(d: Drawing, theme: AutoTheme='auto', source?: B
 
   /** The cell a link end attaches to: the port cell of a named port, else the cell of the owner, where the dot stands. */
   const terminal = (t: Terminal) => isDot(t)
-    ? { cell: itemCell(ix.items.get(t.owner)!), box: ix.items.get(t.owner)! as Rect, dot: Math.min(t.w, t.h), caption: t.label?.text }
-    : { cell: portCell.get(t.id)!, box: t as Rect, dot: undefined, caption: undefined };
+    ? { cell: itemCell(ix.items.get(t.owner)!), dot: Math.min(t.w, t.h), caption: t.label?.text }
+    : { cell: portCell.get(t.id)!, dot: undefined, caption: undefined };
   /** The paint of a link label. An author's opacity fades its glyphs and not its chip, as in the SVG. */
   const labelPaint = (w: Wire) => {
     const { textOpacity = 100, fontColor = w.primary ? palette.title : palette.label } = css(wirePath(w, true), true);
     return { fontColor: fadedColour(String(fontColor), Number(textOpacity) / 100), labelBackgroundColor: palette.chip };
   };
-  const curves = palette.classic ? undefined : smoothCables(d), ends = frameEnds(d.items), cornerSize = drawioCorners(d);
+  const curves = palette.classic ? undefined : smoothCables(d), cornerSize = drawioCorners(d);
   for (const w of [...d.links].sort((a, b) => Number(a.primary) - Number(b.primary))) {
     const ink = palette.cable(w), dash = ink.dash === undefined ? undefined : dashList(ink.dash);
     const fromPin = ix.pins.get(w.from)!, toPin = ix.pins.get(w.to)!;
     const from = terminal(fromPin), to = terminal(toPin);
     const path = paths.get(w.id)!, curve = curves?.get(w);
     const arcSize = curve ? cornerSize(w, path, visiblePath(curve.waypoints, fromPin, toPin, w)) : 0;
-    const first = path[0]!, last = path.at(-1)!;
-    const pinned = (p: Point, box: Rect, prefix: 'exit' | 'entry') => {
-      const [pin, far] = prefix === 'exit' ? [fromPin, toPin] : [toPin, fromPin];
-      const [x, y] = isOuterEnd(w, prefix === 'exit' ? 0 : 1) ? outerPin[onLinkSide(pin, ends.inward(pin, far)).side] : [fraction(p.x, box.x, box.w), fraction(p.y, box.y, box.h)];
+    const pinned = (prefix: 'exit' | 'entry') => {
+      const [x, y] = endPlace(w, prefix === 'exit' ? 0 : 1);
       return { [`${prefix}X`]: x, [`${prefix}Y`]: y, [`${prefix}Perimeter`]: 0 };
     };
     const marker = (dot: number | undefined, side: 'start' | 'end') => dot === undefined ? { [`${side}Arrow`]: 'none' }
@@ -707,7 +719,7 @@ export function renderAutoDrawio(d: Drawing, theme: AutoTheme='auto', source?: B
         strokeColor: ink.stroke, strokeWidth: ink.width,
         ...(dash && dash !== 'none' ? { dashed: 1, dashPattern: dash, fixDash: 1 } : { dashed: 0 }),
         ...css(wirePath(w)),
-        ...pinned(first, from.box, 'exit'), ...pinned(last, to.box, 'entry'),
+        ...pinned('exit'), ...pinned('entry'),
       }),
     }, element('mxGeometry', { x: rotated ? 0 : anchor?.relative ?? 0, y: 0, relative: 1, as: 'geometry' }, children)));
     // draw.io does not rotate an edge's own text. A relative child
@@ -727,7 +739,7 @@ export function renderAutoDrawio(d: Drawing, theme: AutoTheme='auto', source?: B
 
   cells.push(strip.drawio);
   const model = element('mxGraphModel', {
-    dx: 0, dy: 0, grid: 0, gridSize: 10, guides: 1, tooltips: 1, connect: 1, arrows: 0, fold: 1, page: 0,
+    dx: 0, dy: 0, grid: 0, gridSize: 10, guides: 1, tooltips: 1, connect: 1, arrows: 1, fold: 1, page: 0,
     pageScale: 1, pageWidth: strip.canvas.w, pageHeight: strip.canvas.h, background: palette.background, math: 0, shadow: 0,
   }, element('root', {}, cells.join('')));
   return '<?xml version="1.0" encoding="UTF-8"?>\n'

@@ -166,6 +166,41 @@ describe('the parent of a link in draw.io', () => {
   });
 });
 
+describe('the connection points of a node in draw.io', () => {
+  const points = (all: Map<string, Cell>, id: string) => JSON.parse(all.get('pg-node~' + id)!.style.points!) as number[][];
+
+  it('stand where its links attach, one for each place, from the top to the bottom and from the left to the right', () => {
+    const all = exported(site(
+      wire('one', 'a.e', 'c.w', p(140, 130), p(300, 130)), wire('two', 'c.w', 'a.e', p(300, 130), p(250, 160), p(140, 130)),
+      wire('down', 'a.s', 'b.n', p(100, 160), p(100, 260)), wire('left', 'b.w', 'a.w', p(60, 290), p(50, 290), p(50, 130), p(60, 130)),
+    ));
+    expect(points(all, 'a')).toEqual([[0, 0.5, 0], [1, 0.5, 0], [0.5, 1, 0]]);
+    expect(points(all, 'b')).toEqual([[0.5, 0, 0], [0, 0.5, 0]]);
+    expect(points(all, 'c')).toEqual([[0, 0.5, 0]]);
+    expect(points(all, 'd')).toEqual([]);
+  });
+
+  it('are the places that the ends of the links state, digit for digit, so a moved end can snap back to its place', () => {
+    let some = 0, none = 0;
+    for (const name of ['a-full-mesh-on-one-row-draws-as-one-bus', 'group-port-binding', 'a-link-label-takes-a-free-stretch-of-its-cable']) {
+      const doc = parse(readFileSync(`goldens/synthetic/${name}.yaml`, 'utf8')), xml = renderAutoDrawio(autoLayout(doc, { fast: true }).recommended.drawing, 'auto', doc);
+      const all = cells(xml), ends = new Map<string, Set<string>>();
+      for (const c of all.values()) for (const [id, end] of [[c.source, 'exit'], [c.target, 'entry']] as const)
+        if (id) ends.set(id, (ends.get(id) ?? new Set()).add(`[${c.style[end + 'X']},${c.style[end + 'Y']},0]`));
+      for (const node of [...all.values()].filter(c => c.id.startsWith('pg-node~'))) {
+        const own = ends.get(node.id) ?? new Set(), stated = node.style.points!.slice(1, -1).split(/,(?=\[)/).filter(Boolean);
+        expect(new Set(stated), node.id).toEqual(own);
+        expect(stated).toHaveLength(own.size);
+        if (own.size) some++; else none++;
+      }
+      // The hover arrows start a link from a node with no point near the pointer.
+      expect(xml).toContain(' arrows="1" ');
+    }
+    expect(some).toBeGreaterThan(5);
+    expect(none).toBeGreaterThan(0);
+  });
+});
+
 describe('the corners of a link in draw.io', () => {
   const square = [p(140, 130), p(260, 130), p(260, 290), p(140, 290)];
 
