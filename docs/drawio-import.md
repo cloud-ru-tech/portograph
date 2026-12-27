@@ -44,7 +44,9 @@ The import reads the edits in this list, and only these. The guarantee: every ed
 | Size words (`height=`, `width=`), edge words (`N=` ...) | drawio has no field for them: they stay as carried. A resize of a node in a size set, or of a frame edge in an edge set, that the result does not give is a `size` or a frame-edge report of the final comparison. When an edit makes a word an error (for example `fill` on a node of a size set, or a frame edge in another channel), the node or the frame keeps its carried value, with a `revert` report. |
 | A straight line of an `inline` link | It stays `inline` while the line is one straight line between two opposite sides that face each other: the two pins and each waypoint are on one line, with any connector style. Another line makes it `direct` (for example both ends on `E`: `E E direct`) or a channel route. |
 
-Each other edit stays out of the layout file. The final comparison names these edits: text, style, a moved decoration (icon, description, dot, legend, sheet title), a bus line or tap, a link label, an end offset (`exitDx`), a line that doubles back, an added or a deleted cell, a cell in another parent group, and other ends of an edge. The input file holds the content: edit it there.
+Each other edit stays out of the layout file. The final comparison names these edits: text, style, a moved decoration (icon, description, legend, sheet title), a moved bus or tap, a link label, an end offset (`exitDx`), a line that doubles back, an added or a deleted cell, a cell in another parent group, and other ends of an edge. The input file holds the content: edit it there.
+
+A click on a port selects its node or its frame first. Hold Alt (Option on a Mac) and click the port to select it. Then drag it.
 
 ### Group ports
 
@@ -58,7 +60,7 @@ node bin/portograph.mjs import-drawio test/fixtures/group-ports/frame-port-label
 
 A group port must keep its `pg-group` and have no `pg-node`. If that changes, a `data` report identifies the edit and the port keeps its carried side. A new parent changes where draw.io draws the box. It cannot change the declared owner.
 
-- Resizing a frame in draw.io leaves its children at the same local coordinates. You can leave the ports there. The importer keeps their sides and order and the next render places them on the new frame. A port whose centre moves relative to its frame is a separate edit.
+- Resizing a frame in draw.io keeps each port at its fraction of the frame. You can leave the ports there. The importer keeps their sides and order and the next render places them on the new frame. A port that you drag is a separate edit.
 - Place the centre on the frame line within half a pixel, or within one pixel when the port has relative geometry, because drawio writes its offset in whole pixels. A drop off the line or that near to a corner keeps the carried side and gives a `port` report. An overlap or a drag along a side that stays at the same rank but misses its resulting slot also gives a `port` report.
 - The importer reads the centres in order along the side. If each one matches a different original slot within half a pixel, the empty slots between them become gaps. This lets you move a port into a gap. Otherwise gaps stay in place when the number of ports on the side is unchanged, and disappear when the count changes. A side that still has ports keeps its `align`.
 - A group port is the terminal cell of its links. A reconnect changes `source` or `target`. The importer reports it and writes `auto` for the original link. The router uses the original endpoints and the updated port lists. If it cannot route the link, the import gives the router error by name. A moved or missing pin cannot change which way the end leaves the frame. The input group tree determines that direction, even after a member moves.
@@ -85,7 +87,7 @@ This keeps the original grid and routes as the reference without changing the in
 Enabling wrapping in a new file produces a style report.
 Unmarked files from the unreleased wrapping prototype have no separate import mode.
 
-The import renders the carried layout again with the same options (the original export, O) and compares each cell with the edited file (E) by id. A cell that did not change keeps its value from the carried layout: its cell, span, `fill`, size words, rectangle, title anchor, edge words, port list with gaps and `align`, sides, positions, channels, `inline` and label fraction. An edge compares by its ends, pinned points, edge style and line in absolute pixels: an edge that drawio moved into a group with the same line did not change. A changed cell is read by the rules below. So an import without an edit gives the same layout file and no report, with or without the legend.
+The import renders the carried layout again with the same options (the original export, O) and compares each cell with the edited file (E) by id. A cell that did not change keeps its value from the carried layout: its cell, span, `fill`, size words, rectangle, title anchor, edge words, port list with gaps and `align`, sides, positions, channels, `inline` and label fraction. An edge compares by its ends, pinned points, edge style and line. The line is the same when its waypoints are the same in its frame, which you can move, or on the sheet: drawio changes the parent of an edge on its own. A changed cell is read by the rules below. So an import without an edit gives the same layout file and no report, with or without the legend.
 
 The import uses no new convention for a point place (see the "Rules in code" table in `docs/schema-layout.md`). It writes only cells, sides, port lists, channels, rectangles and anchors; the router places the points as for any layout file.
 
@@ -101,12 +103,12 @@ After the import builds the result layout, it exports the result with the same o
 | Node size | The drawn size against the size in R, 1 px. |
 | Frame | After a resize each drawn edge must be in the channel where R draws that frame line. On sheets with [group ports](#group-ports) the comparison checks dragged edges on a resized axis and the nearest span on a translated axis. |
 | Pill | Its side and its order among the pills of the side, on the box of its declared node or frame. See [Group ports](#group-ports) for gaps and drag reports. drawio can put a dragged pill in the group of the node: that is a `parent` report, and the pill compares against the declared node. |
-| Link ends | On sheets with group ports the comparison measures changes to the pin on the same terminal box, so resizing the box alone does not count as a link edit. The effective pinned point in pixels (`exitX`, `exitY`, `exitDx`, `exitDy`): it must be on a side of the node, and on the side of R. An end without a pin (a floating end, as drawio makes it when you drop a link end on the node body) gets the side that faces the other end or the next waypoint, and an `end` report: the layout does not keep the exact point. |
+| Link ends | On sheets with group ports the comparison measures changes to the pin on the same terminal box, so resizing the box alone does not count as a link edit. The effective pinned point in pixels (`exitX`, `exitY`, `exitDx`, `exitDy`): it must be on a side of the node, and on the side of R. An end on a port of a node has the side of that port. An end without a pin (a floating end, as drawio makes it when you drop a link end on the node body) gets the side that faces the other end or the next waypoint, and an `end` report: the layout does not keep the exact point. |
 | Link line | Its sides and the channels it goes along, in order (a sample every 2 px; a lane in a channel does not count). A straight line of a `direct` link compares by its sides. When these are the same, the drawn line also compares in pixels with the line of R: the line as drawio draws it (with the corners of a square edge style), moved into the grid of R by the same fraction of each track and channel, must stay within a quarter of the middle track size on each axis (or in the same channel) along the line of R, in order. A part that goes back is a report. A line with corners against a line with a slanted part is a report. This compare runs when the edge style, the waypoints or the ends differ from the export. The comparison draws only `edgeStyle=none`, `orthogonalEdgeStyle` and `elbowEdgeStyle`: another changed connector style (for example `sideToSideEdgeStyle`, `isometricEdgeStyle`) is a `path` report "connector style <name> is not read". |
-| Link label | Its place on the line: a moved label is a report. |
+| Link label | Its place on the line: a moved label is a report. drawio also changes the fraction of the label when you drag a run, so a link without a label gives no report for that. |
 | Text, style keys, data attributes | Each changed key against R. On a link the end and form keys, and on a group the title keys, are compared by what they draw (above). |
-| Parent | The parent of a vertex against R. |
-| Other cells (decorations, legend, bus lines and taps, sheet title) | The geometry, the points and the free ends of a line, against R, 1 px. |
+| Parent | The parent of a vertex against R. A bus has no parent in the input file, so a bus in another cell is a `moved` report only. |
+| Other cells (decorations, legend, bus and taps, sheet title) | The geometry, the points and the free ends of a line, against R, 1 px. |
 | Added or deleted cells | Each is a report. |
 
 ### Snap
@@ -125,7 +127,7 @@ A track that a moved node left can become empty. An empty track keeps its fixed 
 
 A changed edge gets its route from drawio:
 
-- **Sides.** The side of an end is the side of the node box that is nearest to the pinned end point (`exitX`, `exitY`, `entryX`, `entryY`). An end without a pinned point gets the side that faces the waypoint next to it (or the other end). An end on a declared port writes `P`: the side comes from the port list.
+- **Sides.** The side of an end is the side of the node box that is nearest to the pinned end point (`exitX`, `exitY`, `entryX`, `entryY`), or the side of the port on which the end is. An end without a pinned point gets the side that faces the waypoint next to it (or the other end). An end on a declared port writes `P`: the side comes from the port list.
 - **No waypoints.** A straight edge (`edgeStyle=none`) is `direct`. Exception: a horizontal or vertical line between two parallel sides of a link that had a channel route stays a channel link without via. An orthogonal edge without waypoints gets the default route of its two sides.
 - **A line without an edge style** is drawn as written: each part must be horizontal or vertical, and the first and the last part must leave and enter across their sides. Else the link gets `auto` and a report.
 - **One waypoint** at the crossing of the two port lines, between two sides that are not parallel, is `corner`. On an orthogonal edge, another single waypoint must be in the channel of the part across the stub; else `auto` and a report.
@@ -148,7 +150,7 @@ These properties are outside the comparison. An edit to them is not read and not
 - Colours that draw the same: `#c` and `light-dark(#c,#c)` are one value, with any spacing in the pair and in either hex case, so a file exported before fixed colours were pairs imports with no style report.
 - Text offsets: the label offset of a vertex, and the title spacing of a group (`spacingLeft` and the other `spacing` keys).
 - The size of a port pill. On a group frame, resizing a pill from one edge also moves its centre. That movement counts as a port edit.
-- Decoration geometry that drawio draws other than written: for example `relative="1"` on a decoration with the same numbers.
+- Decoration geometry that drawio draws other than written: for example a deleted `relative="1"` on a decoration with the same numbers.
 
 ## Reports
 
@@ -166,9 +168,9 @@ Each report is one line `<kind> <cell id>: <what differs>`.
 | `end`, `path`, `ends`, `label` | The comparison | A link end off its side, on another side or without a pin, a connector style that the comparison does not draw, a line through other channels or another drawn line (a line that doubles back, an elbow style on a straight line), other ends, a moved label. |
 | `folded` | The comparison | A folded group frame. The next export opens it. |
 | `text`, `style`, `data`, `parent` | The comparison | Content: edit the input file. |
-| `moved` | The comparison | A decoration, a legend cell, a bus line or tap. |
+| `moved` | The comparison | A decoration, the legend, a bus or a tap. |
 | `added` | The comparison | A new cell. |
-| `origin` | The comparison | `origin pg:root`: the root has no `pg-schema`, but a cell whose id the reference export also has carries a bound `pg-kind` (a new cell gives only `added`). The file can be an old export or a new file with deleted binding data, so the comparison can report false edits and can miss real ones. |
+| `origin` | The comparison | `origin pg:root`: the file has cells of the present form, but the root lost its `pg-form`. The import then compares two forms, and its reports are not reliable. Or the root has no `pg-schema`, but a cell whose id the reference export also has carries a bound `pg-kind` (a new cell gives only `added`). The file can be an old export or a new file with deleted binding data, so the comparison can report false edits and can miss real ones. |
 | `pages` | Reading | A file with more than one page. |
 
 ## Limits

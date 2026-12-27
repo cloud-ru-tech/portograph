@@ -425,25 +425,29 @@ What is different:
   `pg:label:<link>` and a node icon has `pg:icon:<node>`. `import-drawio` matches the cells by these ids.
   Bind to `pg-id`, never to the cell `id` (section 2).
 - The root is a `UserObject` with `pg-schema` and the root `meta:`. When the layout passes its check,
-  it also carries `pg-layout`, `pg-node-whitespace` and `pg-legend` for `import-drawio`.
+  it also carries `pg-form`, `pg-layout`, `pg-node-whitespace` and `pg-legend` for `import-drawio`.
 - `pg-side` is the face that the drawing gives the port, so it can differ between the two files of one input: in
   `goldens/synthetic/drawio-hand-layout-binds-like-auto.yaml`, `router:eth0` is on the `bottom` face with the hand
   layout and on the `left` face in the automatic drawing. A reader that needs the face reads it from the file it binds.
-- A group port is a child of its group. A wire attaches to the port cell where the checked line leaves the box. A node port keeps its pin on the node. A bare group end has no dot.
+- A group port is a child of its group. A wire attaches to the port cell of a node port or a group port, where the checked line leaves the box.
+  Any other end attaches to the node or the group. The connector paints the dot of a node end, in its own colour. A bare group end has no dot.
 - For a port on a frame, `import-drawio` checks `pg-group` against the input and requires `pg-node` to be absent.
   The parent cell supplies a coordinate origin. A different parent gives a `parent` report. A missing, conflicting
   or changed owner attribute gives a `data` report and the import ignores that drag.
   The importer reads the edited side from the centre of the box on the frame. The exported `pg-side` can be stale.
-  A frame uses `recursiveResize=0`. When the centre stays at the same coordinates relative to the frame,
-  the port follows its carried side on the next render.
+  A frame uses `recursiveResize=0`, and a port keeps its fraction of the frame and its offset. When a person changes only the
+  size of the frame, the port follows its carried side on the next render.
   It compares `source` and `target` with the original cell ids to detect a reconnection, including a change
   between two occurrences of one name. The input keeps the link ends and decides which end leaves inward.
   The importer reports a reconnection and requests `auto` for that original link.
 - A group title is the `label` of the group object. There is no `group-title` cell.
 - A link label is the `label` of the link object, or a separate `link-label` cell with `pg-of` for a
-  rotated label or a label of a direct line. The writer adds no generated `tooltip`.
+  rotated label. The writer adds no generated `tooltip`.
+- A link has sharp corners, as in its SVG. `edgeStyle` is `orthogonalEdgeStyle` for a line with square corners only, and
+  `none` for a line with no corner or with a slanted run.
 - A duo has no frame and no `duo` cell, and no cell has `pg-duo`.
-- The legend cells have the ids `pg:legend:<key>:swatch`, `pg:legend:<key>:icon` and `pg:legend:<key>:label`.
+- The legend is one cell `pg:legend`. A row in it is `pg:legend:<key>:label`, and holds `pg:legend:<key>:swatch` and
+  `pg:legend:<key>:icon`.
   `pg-symbol` on a node has the same value as in section 3, but it does not name these cells.
 - The binding predates group ports. On a sheet with group ports, deleted binding attributes are always data edits.
   On other sheets `import-drawio` reads a file as an export from before the binding when its root has no `pg-schema` and no cell is
@@ -454,6 +458,6 @@ What is different:
   import gives one `origin pg:root` report, whichever way it reads the file. A new cell with a bound `pg-kind` gives
   only its `added` report. The file can be an old export or a new file with deleted binding data, so the comparison
   can report false edits and can miss real ones.
-- The cells of a mesh bus are outside this contract: the trunk, the pieces and the taps have the ids
-  and attributes of the earlier writer (`pg-kind="bus"` on one trunk piece, with a `links` list).
+- The cells of a mesh bus are outside this contract: one cell with the id of the bus and `pg-kind="bus"`, with a `links`
+  list, the pieces of its trunk in it, and the taps.
   A reader must not depend on them. The member links of a bus have no link cell, as in section 5.
