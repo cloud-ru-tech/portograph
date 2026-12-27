@@ -228,6 +228,16 @@ describe('the independent counts', () => {
 });
 
 describe('drawioProblems', () => {
+  it('reports a bus that has no place under the root cell', () => {
+    const doc = api.parse(readFileSync(new URL('../../goldens/synthetic/a-full-mesh-on-one-row-draws-as-one-bus.yaml', import.meta.url), 'utf8'));
+    const model = api.layout(doc, { fast: true }), xml = api.drawio(model), cell = /(<object id="(pg-bus~[^"]*)"[^>]*><mxCell[^>]* parent=")([^"]*)"/.exec(xml)!;
+    expect(drawioProblems(doc, xml, model.drawing)).toEqual([]);
+    for (const [parent, what] of [['gone', 'gone, which is no cell'], [cell[2]!, cell[2]!]] as const) {
+      const lost = xml.replace(cell[0], `${cell[1]}${parent}"`);
+      expect(drawioProblems(doc, lost, model.drawing)).toContain(`cell ${cell[2]} is not under the root cell: its parent is ${what}`);
+    }
+  });
+
   it('finds a child that the file puts outside its frame, and accepts one that the layout puts there', async () => {
     const { autoLayout, renderAutoDrawio } = await import('../../src/auto/index.js');
     const doc = api.parse('groups: {g: {}}\nnodes: {a: {group: g}}\nlinks: []'), drawing = autoLayout(doc, { fast: true }).recommended.drawing;

@@ -514,7 +514,7 @@ export function renderAutoDrawio(d: Drawing, theme: AutoTheme='auto', source?: B
   const css=cellAppearance(doc?.css,theme);
   const strip=footer(d,palette,options,css,doc);
   const world = { x: d.canvas.x, y: d.canvas.y };
-  const { boxes, corner } = editorBoxes(d);
+  const { boxes, corner } = editorBoxes(d, b => b.mesh || css(bodyPath(b)).strokeColor === 'none' ? 0 : palette.box(b.kind === 'group', ix.depth.get(b.id)!).width);
   const claimed = new Set<string>();
   /** draw.io keeps one of two cells with the same id and reports nothing, so a collision is refused here. */
   const claim = (id: string): string => {

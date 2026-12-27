@@ -855,11 +855,12 @@ function placedLinkProblems(cells, links, labels, drawing, drawingIds, contractI
   // draw.io paints a child outside its frame and still moves it with the frame, so only the layout can put it there.
   const cellOf = new Map(bodies.map((body) => [name(body), body])), items = new Map(drawing.items.map((item) => [item.id, item]));
   const nameOf = (item) => item?.duoId ? `duo ${item.duoId}` : item?.mesh ? `bus ${item.id}` : `${item?.kind} ${item?.id}`;
-  const cellFor = (item) => item?.mesh ? cells.get(`pg-bus~${idPart(item.id)}`) : cellOf.get(nameOf(item));
+  for (const cell of cells.values()) if (cell.id.startsWith('pg-bus~') && order.has(cell.id)) cellOf.set(cell.id, cell);
+  const cellFor = (item) => cellOf.get(item?.mesh ? `pg-bus~${idPart(item.id)}` : nameOf(item));
   const over = (r, f) => [f.x - r.x, f.y - r.y, r.x + r.w - f.x - f.w, r.y + r.h - f.y - f.h].map((out) => Math.max(0, out));
   for (const item of drawing.items) {
     const frame = items.get(item.parent), own = cellFor(item), around = cellFor(frame);
-    if (own === undefined || around === undefined) continue; // The top level, or a lost cell, which has its own problem.
+    if (own === undefined || around === undefined) continue; // The top level, or a cell that is lost or not under the root cell, which has its own problem.
     const allowed = over(item, frame);
     if (over(box(own.id), box(around.id)).some((out, side) => out > allowed[side] + EPS)) found.add(`${nameOf(item)} is outside its frame ${nameOf(frame)} in draw.io`);
   }

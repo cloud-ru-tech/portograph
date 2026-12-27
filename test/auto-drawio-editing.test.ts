@@ -504,18 +504,68 @@ describe('the place of a frame in draw.io', () => {
     return { doc, d };
   }
 
-  it('is the whole pixel before it when the nearest one would leave a child outside', () => {
-    for (const [left, inset, place] of [[16.5, 0, 16], [16.5, 0.1, 16], [16.7, 0.2, 16], [16.7, 0.4, 17], [16.5, 0.5, 17], [16.2, 0, 16]] as const) {
+  it('is the place of the layout when the nearest whole pixel would leave a child outside', () => {
+    for (const [left, inset, place] of [[16.5, 0, 16.5], [16.5, 0.1, 16.5], [16.7, 0.2, 16.7], [16.7, 0.4, 17], [16.5, 0.5, 17], [16.2, 0, 16]] as const) {
       const { doc, d } = lone(left, inset), xml = renderAutoDrawio(d, 'auto', doc), all = cells(xml), g = all.get('pg-group~g')!, a = all.get('pg-node~a')!;
-      expect(number(g.geometry, 'x')).toBe(place);
+      expect(number(g.geometry, 'x')).toBeCloseTo(place, 9);
       expect(number(a.geometry, 'x')).toBeCloseTo(left + inset - place, 9);
       expect(number(g.geometry, 'width') + place).toBeCloseTo(left + 80, 9);
       expect(drawioProblems(doc, xml, d)).toEqual([]);
     }
   });
 
-  it('is on whole pixels and still around each child, for nested frames at any place', () => {
-    let seed = 7;
+  it('is on a whole pixel also when the layout has a child outside by float noise', () => {
+    for (const noise of [1e-12, 1e-7]) {
+      const doc = parse('groups: {g: {}, z: {parent: g}}\nnodes: {a: {group: z}}\nlinks: []'), d = autoLayout(doc, { fast: true }).recommended.drawing;
+      const left = d.items.find(b => b.id === 'g')!.x;
+      for (const b of d.items.filter(b => b.id !== 'g')) { b.titleBox.x += left - noise - b.x; b.x = left - noise; }
+      expect(evaluate(makeNetwork(doc), d).errors).toEqual([]);
+      const xml = renderAutoDrawio(d, 'auto', doc), all = cells(xml);
+      expect(drawioProblems(doc, xml, d)).toEqual([]);
+      expect(['pg-group~g', 'pg-group~z'].map(id => placed(all, all.get(id)!, d).x - d.canvas.x)).toEqual([16, 16]);
+    }
+  });
+
+  /** The place on the sheet of each frame of two or more bodies, with the bodies in both orders. */
+  function frames(items: Body[], css?: string) {
+    const d: Drawing = { canvas: { x: 0, y: 0, w: 700, h: 400 }, items, pins: [], links: [] };
+    const doc = css === undefined ? undefined : { ...parse('nodes: {n: {}}\nlinks: []'), css };
+    const [one, two] = [items, [...items].reverse()].map(items => {
+      const all = cells(renderAutoDrawio({ ...d, items }, 'auto', doc, { legend: false }));
+      return Object.fromEntries(items.filter(b => b.kind === 'group').map(b => { const r = placed(all, all.get('pg-group~' + b.id)!, d); return [b.id, [r.x, r.y]]; }));
+    });
+    expect(two).toEqual(one);
+    return one!;
+  }
+
+  it('is the place of the layout when the move would bring its line or its fill onto another body', () => {
+    // A node has a line of 1.25 px, a frame one of 1 px, half of it outside the box.
+    const beside = (gap: number, css?: string) => frames([box('n', 'node', 20, 40, 80 - gap + 0.4, 40), box('z', 'group', 100.4, 20, 200, 100)], css).z;
+    expect(beside(1.6)).toEqual([100, 20]);
+    expect(beside(1.4)).toEqual([100.4, 20]);
+    // The lines meet in the layout already, and the fill of the frame would cut the line of the node.
+    expect(beside(1.0)).toEqual([100.4, 20]);
+    expect(beside(0.8)).toEqual([100.4, 20]);
+    // A body that is not beside the frame does not matter, and a body without a line has only its box.
+    expect(frames([box('n', 'node', 20, 200, 80, 40), box('z', 'group', 100.4, 20, 200, 100)]).z).toEqual([100, 20]);
+    expect(beside(0.6, '.node-body, .group-box { stroke: none; }')).toEqual([100, 20]);
+    expect(beside(0.3, '.node-body, .group-box { stroke: none; }')).toEqual([100.4, 20]);
+    // The other body can be in another frame. The line of that frame is thinner, and it stays clear.
+    const g = box('g', 'group', 10, 10, 88.9, 200);
+    expect(frames([g, box('z', 'group', 100.4, 20, 200, 100)]).z).toEqual([100, 20]);
+    expect(frames([g, box('n', 'node', 18.9, 40, 80, 40, { parent: 'g' }), box('z', 'group', 100.4, 20, 200, 100)]).z).toEqual([100.4, 20]);
+  });
+
+  it('checks two frames that both move in their final places', () => {
+    // `a` goes to the left and `b` goes up. Each one alone is clear of the other. Both together meet at a corner.
+    const a = box('a', 'group', 100.4, 20, 100, 80.3), b = box('b', 'group', 10, 101.4, 89.2, 60);
+    expect(frames([{ ...a }, { ...b, y: 103.4 }])).toEqual({ a: [100, 20], b: [10, 103] });
+    expect(frames([{ ...a, x: 101.4 }, b])).toEqual({ a: [101, 20], b: [10, 101] });
+    expect(frames([a, b])).toEqual({ a: [100, 20], b: [10, 101.4] });
+  });
+
+  it('is at most half a pixel from the layout, and brings no child outside, for nested frames at any place', () => {
+    let seed = 7, stay = 0;
     const part = () => (seed = seed * 48271 % 2147483647) % 21 / 20;
     for (let run = 0; run < 300; run++) {
       const d = site(), chain = ['f0', 'f1', 'f2', 'f3'];
@@ -527,12 +577,16 @@ describe('the place of a frame in draw.io', () => {
       const all = exported(d);
       for (const [i, b] of d.items.entries()) {
         const c = all.get((b.kind === 'group' ? 'pg-group~' : 'pg-node~') + b.id)!, r = placed(all, c, d);
-        if (b.kind === 'group') expect([number(c.geometry, 'x'), number(c.geometry, 'y')].map(Number.isInteger)).toEqual([true, true]);
-        else close(r, b);
-        expect(Math.max(Math.abs(r.x - b.x), Math.abs(r.y - b.y))).toBeLessThan(1);
-        if (i) expect(Math.min(number(c.geometry, 'x'), number(c.geometry, 'y'))).toBeGreaterThanOrEqual(-1e-9);
+        for (const axis of ['x', 'y'] as const) {
+          const on = r[axis] - d.canvas[axis], whole = Math.abs(on - Math.round(on)) < 1e-9, by = Math.abs(r[axis] - b[axis]);
+          expect(by).toBeLessThanOrEqual(b.kind === 'group' ? 0.5 + 1e-9 : 1e-9);
+          expect(whole || by < 1e-9).toBe(true);
+          if (b.kind === 'group' && !whole) stay++;
+          if (i) expect(number(c.geometry, axis)).toBeGreaterThanOrEqual(-1e-5);
+        }
       }
     }
+    expect(stay).toBeGreaterThan(0);
   });
 
   it('decides which body can hide a link: the frame that comes nearer paints before the link', () => {
