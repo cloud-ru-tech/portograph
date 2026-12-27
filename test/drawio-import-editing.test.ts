@@ -25,15 +25,7 @@ function fold(edit: Edit, id: string) {
   edit.cell(id).setAttribute('collapsed', '1');
 }
 /** Put a port in another cell as drawio does when a person drops it there: it stays relative, so it jumps. */
-function drop(edit: Edit, id: string, parent: string) {
-  const owner = edit.cell(id).getAttribute('parent')!, g = edit.geometry(id), b = edit.box(id), o = edit.box(owner);
-  if (g.getAttribute('relative') !== '1') {
-    const offset = edit.doc.createElement('mxPoint');
-    offset.setAttribute('x', String(b.x - o.x)); offset.setAttribute('y', String(b.y - o.y - o.h / 2)); offset.setAttribute('as', 'offset');
-    g.setAttribute('relative', '1'); g.setAttribute('x', '0'); g.setAttribute('y', '0.5'); g.appendChild(offset);
-  }
-  edit.cell(id).setAttribute('parent', parent);
-}
+const drop = (edit: Edit, id: string, parent: string) => edit.cell(id).setAttribute('parent', parent);
 
 describe('import-drawio reads a folded frame at its open size', () => {
   it.each(['rack', 'west'])('names the fold of %s and keeps the layout', async id => {
@@ -93,25 +85,70 @@ describe('import-drawio and a deleted port', () => {
 
 describe('import-drawio and the whole px of a relative port on a frame', () => {
   const port = 'pg:port:rack.jack#1';
-  const relative = async () => {
-    const s = await open(PORTS), g = s.edit.geometry(port);
-    if (g.getAttribute('relative') !== '1') {
-      const b = s.edit.box(port), f = s.edit.box('rack'), offset = s.edit.doc.createElement('mxPoint');
-      offset.setAttribute('x', String(b.x - f.x - f.w)); offset.setAttribute('y', String(b.y - f.y)); offset.setAttribute('as', 'offset');
-      g.setAttribute('relative', '1'); g.setAttribute('x', '1'); g.setAttribute('y', '0'); g.appendChild(offset);
-    }
-    return s;
-  };
   // draw.io writes the offset of a relative child in whole px after each move, so a port ends up to half a px off the line.
   it.each([[0.5, 0.4], [-0.9, 0], [0, 0.9]])('takes a port %f, %f px from its place as not moved', async (dx, dy) => {
-    const s = await relative();
+    const s = await open(PORTS);
     s.edit.move(port, dx, dy);
     expect((await s.read()).reports).toEqual([]);
   });
 
   it('names a port more than 1 px off the line', async () => {
-    const s = await relative();
+    const s = await open(PORTS);
     s.edit.move(port, 1.2, 0);
     expect((await s.read()).reports).toEqual([expect.stringMatching(/^port .*off the frame line/)]);
+  });
+});
+
+describe('import-drawio reads a link in its frame and on its ports', () => {
+  it('keeps the route of a bent link in a frame that a person moved', async () => {
+    const s = await open(SHEET), before = s.edit.points('bent');
+    expect(before.length).toBeGreaterThan(1);
+    s.edit.move('west', 0, 70);
+    expect(s.edit.points('bent')).toEqual(before.map(([x, y]) => [x, y + 70]));
+    const result = await s.read(), route = (layout: string) => /^ {2}bent: .*$/m.exec(layout)![0];
+    expect(result.reports).toEqual([]);
+    expect(route(result.layout)).toBe(route(s.canonical));
+  });
+
+  it('reads a link that drawio put in another cell by its place on the sheet', async () => {
+    const s = await open(SHEET), points = s.edit.points('bent');
+    s.edit.cell('bent').setAttribute('parent', 'pg:sheet');
+    s.edit.waypoints('bent', points);
+    expect(await s.read()).toEqual({ layout: s.canonical, reports: [], errors: [] });
+  });
+
+  it('keeps a direct link whose port moved to another side', async () => {
+    const input = parseInput('portograph: 3\ngroups: {g: {}}\nnodes:\n  a: {group: g, ports: [p]}\n  b: {group: g}\nlinks:\n  - {from: a.p, to: b, id: l}\n');
+    const layout = 'layout: 1\nnodes: {a: 1 1, b: 2 3}\nports: {a: S p}\nlinks: {l: P W direct}\n';
+    const resolved = checkLayoutText(input, layout).resolved!, routed = await routeLayout(input, resolved);
+    const edit = new Edit(renderDrawio(input, routed.geometry, routed.routes, { layout })), a = edit.box('a');
+    edit.centreAt('pg:port:a.p#1', a.x + a.w, a.y + a.h / 2);
+    const result = await importDrawio(input, edit.text());
+    expect(result.layout).toContain('  a: E p\n');
+    expect(result.layout).toContain('  l: P W direct\n');
+    expect(result.reports).toEqual([]);
+  });
+
+  it('names a link that a person put on another port of the same node', async () => {
+    const s = await open(SHEET);
+    s.edit.cell('bent').setAttribute('source', 'pg:port:sw.p2#1');
+    expect((await s.read()).reports).toEqual([expect.stringMatching(/^auto bent: the edge has other ends/)]);
+  });
+
+  it('names a file that lost its form', async () => {
+    const s = await open(SHEET), text = s.edit.text();
+    expect(text).toContain(' pg-form="2"');
+    const { layout, reports } = await importDrawio(s.input, text.replace(' pg-form="2"', ''));
+    expect(reports[0]).toMatch(/^origin pg:root: the file has cells of a newer form but no pg-form/);
+    expect(checkLayoutText(s.input, layout).errors).toEqual([]);
+  });
+});
+
+describe('import-drawio and a resized frame with ports', () => {
+  it('does not take the ports as moved, which keep their fraction of the frame', async () => {
+    const s = await open(PORTS), before = s.edit.box('pg:port:rack.feed#1'), g = s.edit.geometry('rack');
+    g.setAttribute('height', String(s.edit.box('rack').h + 6));
+    expect(s.edit.box('pg:port:rack.feed#1').y).not.toBe(before.y);
+    expect((await s.read()).reports).toEqual([expect.stringMatching(/^frame rack: the bottom edge snapped back/)]);
   });
 });

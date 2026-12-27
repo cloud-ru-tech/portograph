@@ -1,3 +1,4 @@
+import type { Endpoint } from '../schema.js';
 import type { Geometry } from '../geometry/types.js';
 import { portSlotOwner, SIDES } from '../layout-file/types.js';
 import type { ResolvedLayout, ResolvedPortSlot, Side } from '../layout-file/types.js';
@@ -30,6 +31,21 @@ export function pillPlace(cells: Map<string, DrawioCell>, owner: string, key: st
   const length = horizontal(side) ? box.w : box.h;
   const rel: Point = frame ? [x - box.x, y - box.y] : [pill.x - box.x, pill.y - box.y];
   return { side, off, along, length, rel, same: relative ? SAME_RELATIVE : SAME };
+}
+
+/** A relative pill that a person did not drag: its centre has the same fraction and offset in the same owner, whose size can be
+ * another. */
+function stays(before: DrawioCell, now: DrawioCell): boolean {
+  const a = before.geometry!, b = now.geometry!, same = (v: number, w: number) => Math.abs(v - w) <= SAME_RELATIVE;
+  return a.relative && b.relative && now.parent === before.parent && a.x === b.x && a.y === b.y
+    && same(a.offset[0] + a.w / 2, b.offset[0] + b.w / 2) && same(a.offset[1] + a.h / 2, b.offset[1] + b.h / 2);
+}
+
+/** The side of its owner on which a link end is. A line can leave a node pill through any edge of the pill, so there the side
+ * is that of the pill on its node, and not the edge at the pin. */
+export function endSide(cells: Map<string, DrawioCell>, end: Endpoint, anchor: string, at: Point) {
+  const pill = 'node' in end && anchor !== end.node ? pillPlace(cells, end.node, anchor, false) : undefined;
+  return pill ? { side: pill.side, off: 0 } : sideOf(absoluteBox(cells, anchor)!, at);
 }
 
 /** A pill lies over a part of the outline of its owner: it meets the box and is not wholly inside it. */
@@ -95,10 +111,10 @@ export function readPorts(original: ResolvedLayout, geometry: Geometry, referenc
       }
       const { side, off, along, length, same } = place;
       if (frame) {
-        // recursiveResize=0 leaves children at their old coordinates. Only
-        // a drag of the centre relative to the frame edits the port.
+        // recursiveResize=0 leaves children at their old coordinates, and a relative pill keeps its fraction of the frame.
+        // Only a drag of the centre relative to the frame edits the port.
         const before = pillPlace(reference, id, key, true)!;
-        if (before.rel.every((v, i) => Math.abs(v - place.rel[i]!) <= same)) {
+        if (stays(reference.get(key)!, cell!) || before.rel.every((v, i) => Math.abs(v - place.rel[i]!) <= same)) {
           framePlaces.set(key, before);
           seen.push({ slot, side: slot.side, along: before.along, same });
           continue;

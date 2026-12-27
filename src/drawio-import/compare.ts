@@ -14,12 +14,12 @@ import { endpointPort, within } from '../layout-file/ends.js';
 import { cellText } from '../layout-file/serialize.js';
 import { portSlotOwner } from '../layout-file/types.js';
 import type { PillPlace } from './ports.js';
-import { pillPlace, sideOf } from './ports.js';
+import { endSide, pillPlace } from './ports.js';
 import { iconPath } from '../render/icons.js';
 import { sameDrawioValue } from '../render/drawio-colour.js';
 import type { InputDocument } from '../schema.js';
 import type { ResolvedLayout, Side } from '../layout-file/types.js';
-import { absoluteBox, edgePoints } from './model.js';
+import { absoluteBox, edgePoints, sameLine } from './model.js';
 import type { Box, DrawioCell, Point } from './model.js';
 
 /** The kinds of cell that the hand writer binds since GitHub issue 27 (docs/drawio-binding-contract.md, section 7). */
@@ -392,7 +392,7 @@ export function compareRenders(c: CompareInput) {
       const fx = cell.style.get(`${p}X`), fy = cell.style.get(`${p}Y`);
       if (!box || fx === undefined || fy === undefined) return undefined;
       const at: Point = [box.x + Number(fx) * box.w + Number(cell.style.get(`${p}Dx`) ?? 0), box.y + Number(fy) * box.h + Number(cell.style.get(`${p}Dy`) ?? 0)];
-      return { at, ...sideOf(box, at), rel: [at[0] - box.x, at[1] - box.y] };
+      return { at, ...endSide(cells, ends[k]!, anchors[k]!, at), rel: [at[0] - box.x, at[1] - box.y] };
     };
     let ends_changed = false, floating = false;
     for (const k of [0, 1] as const) {
@@ -421,8 +421,7 @@ export function compareRenders(c: CompareInput) {
       else if (tr && te.side !== tr.side) say('end', id, `the ${k === 0 ? 'from' : 'to'} end is on side ${te.side} in drawio, but on side ${tr.side} in the layout`);
     }
     if (!r) return; // The router error already identifies the missing route.
-    const ep = edgePoints(c.E, e), op = edgePoints(c.O, o);
-    const pathChanged = ep.length !== op.length || ep.some((p, i) => !near(p[0], op[i]![0], 0.5) || !near(p[1], op[i]![1], 0.5));
+    const pathChanged = !sameLine(c.O, o, c.E, e, 0.5);
     const style = e.style.get('edgeStyle') ?? 'none';
     const formChanged = style !== (o.style.get('edgeStyle') ?? 'none') || e.style.get('elbow') !== o.style.get('elbow');
     // A connector style that the comparison cannot draw exactly: its line is not known, so it is a report.

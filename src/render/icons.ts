@@ -7,6 +7,10 @@ export const ICON_TILE = {
   strokeWidth: 1.7,
 } as const;
 
+/** The tile that the SVG of a hand layout draws around an icon: `size` px wide, with a glyph that fills it but for the inset.
+ * A node has a tile of 24 px, and a legend swatch one of 18 px. */
+export const handIconTile = (size: number) => ({ size, radius: 2, inset: 2, scale: (size - 4) / 24, strokeWidth: 1.5 });
+
 /** Network glyph paths, stroked on a 24-unit grid (no fill). Each silhouette stays distinct at a 12 px glyph:
  * keep features at least 3 units apart, because a 16 px tile draws one unit as half a pixel. */
 export const NETWORK_ICON_PATHS: Readonly<Record<string, string>> = {

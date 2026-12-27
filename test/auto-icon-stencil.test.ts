@@ -10,9 +10,9 @@ import { DOMParser } from '@xmldom/xmldom';
 import type { Element as XmlElement } from '@xmldom/xmldom';
 import { describe, expect, it } from 'vitest';
 import { autoLayout, parse, parseTopology, renderAutoDrawio } from '../src/index.js';
-import { ICON_TILE, NETWORK_ICON_PATHS } from '../src/render/icons.js';
+import { ICON_TILE, NETWORK_ICON_PATHS, handIconTile } from '../src/render/icons.js';
 import * as runtimeStencil from '../src/render/icon-stencil.js';
-import { ICON_STENCILS, LEGEND_ICON_STENCILS, iconStencilShape } from '../src/render/icon-stencil.js';
+import { HAND_ICON_STENCILS, HAND_LEGEND_ICON_STENCILS, ICON_STENCILS, LEGEND_ICON_STENCILS, iconStencilShape } from '../src/render/icon-stencil.js';
 import { OUTER_STROKE_WIDTH, iconStencilXml, svgPathToStencilCommands } from '../scripts/gen-icon-stencils.mjs';
 import { paint, type AutoTheme } from '../src/auto/snack.js';
 
@@ -56,6 +56,8 @@ describe('profile icon stencil source of truth', () => {
 
   it('keeps the converter out of the shipped runtime module', () => {
     expect(Object.keys(runtimeStencil).sort()).toEqual([
+      'HAND_ICON_STENCILS',
+      'HAND_LEGEND_ICON_STENCILS',
       'ICON_STENCILS',
       'LEGEND_ICON_STENCILS',
       'iconStencilShape',
@@ -63,15 +65,16 @@ describe('profile icon stencil source of truth', () => {
     ]);
   });
 
-  it('derives every checked-in node and legend stencil from NETWORK_ICON_PATHS and ICON_TILE', () => {
+  it('derives every checked-in node and legend stencil from NETWORK_ICON_PATHS and the tile of its drawing', () => {
     const iconKeys = Object.keys(NETWORK_ICON_PATHS);
-    expect(Object.keys(ICON_STENCILS)).toEqual(iconKeys);
-    expect(Object.keys(LEGEND_ICON_STENCILS)).toEqual(iconKeys);
-    const expectedArc = String(Math.round((ICON_TILE.radius / ICON_TILE.size) * 100 * 10000) / 10000);
-    const expectedStroke = String(Math.round(ICON_TILE.strokeWidth * ICON_TILE.scale * 10000) / 10000);
-
-    for (const key of iconKeys) {
-      for (const [cap, table] of [['butt', ICON_STENCILS], ['round', LEGEND_ICON_STENCILS]] as const) {
+    for (const [cap, table, tile] of [
+      ['butt', ICON_STENCILS, ICON_TILE], ['round', LEGEND_ICON_STENCILS, ICON_TILE],
+      ['hand', HAND_ICON_STENCILS, handIconTile(24)], ['handLegend', HAND_LEGEND_ICON_STENCILS, handIconTile(18)],
+    ] as const) {
+      expect(Object.keys(table)).toEqual(iconKeys);
+      const expectedArc = String(Math.round((tile.radius / tile.size) * 100 * 10000) / 10000);
+      const expectedStroke = String(Math.round(tile.strokeWidth * tile.scale * 10000) / 10000);
+      for (const key of iconKeys) {
         const encoded = table[key]!;
         const inflated = inflateRawSync(Buffer.from(encoded, 'base64')).toString('utf8');
         const expected = iconStencilXml(key, cap);
@@ -79,8 +82,8 @@ describe('profile icon stencil source of truth', () => {
 
         const shape = parseXml(inflated);
         expect(shape.tagName).toBe('shape');
-        expect(shape.getAttribute('w')).toBe(String(ICON_TILE.size));
-        expect(shape.getAttribute('h')).toBe(String(ICON_TILE.size));
+        expect(shape.getAttribute('w')).toBe(String(tile.size));
+        expect(shape.getAttribute('h')).toBe(String(tile.size));
         expect(shape.getAttribute('aspect')).toBe('fixed');
         const outerWidth = Number(shape.getAttribute('strokewidth'));
         expect(outerWidth).toBe(OUTER_STROKE_WIDTH);
@@ -92,9 +95,9 @@ describe('profile icon stencil source of truth', () => {
 
         const roundrect = shape.getElementsByTagName('roundrect')[0]!;
         expect([roundrect.getAttribute('x'), roundrect.getAttribute('y'), roundrect.getAttribute('w'), roundrect.getAttribute('h'), roundrect.getAttribute('arcsize')])
-          .toEqual(['0', '0', String(ICON_TILE.size), String(ICON_TILE.size), expectedArc]);
+          .toEqual(['0', '0', String(tile.size), String(tile.size), expectedArc]);
         expect(shape.getElementsByTagName('strokewidth')[0]!.getAttribute('width')).toBe(expectedStroke);
-        expect(shape.getElementsByTagName('linejoin')[0]!.getAttribute('join')).toBe('round');
+        expect(shape.getElementsByTagName('linejoin')[0]!.getAttribute('join')).toBe(tile === ICON_TILE ? 'round' : 'miter');
         const linecaps = shape.getElementsByTagName('linecap');
         if (cap === 'round') {
           expect(linecaps).toHaveLength(1);

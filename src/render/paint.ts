@@ -9,7 +9,7 @@ import {
 } from './network-theme.js';
 import type { InputDocument } from '../schema.js';
 export const PAINT = NETWORK_THEME.light;
-export const RADII = { node: 4, group: 4, pill: 2, tile: 2 };
+export const RADII = { node: 4, group: 4, pill: 2 };
 /** Stroke widths in world pixels for the hand layout exporters and routing checks. */
 export const HAND_STROKE_WIDTH = { node: 1.5, link: 1.5 };
 export function sheetPaint(input: InputDocument) {

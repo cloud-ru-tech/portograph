@@ -60,3 +60,39 @@ export function fraction(value: number, start: number, size: number): number {
 /** The pin of an outer end (`Wire.outerEnds`): the middle of the edge of the port cell on the face through which the
  * link leaves (`onLinkSide`), read from the stored decision and the direction, never from the path (R1). */
 export const outerPin = { N: [0.5, 0], S: [0.5, 1], W: [0, 0.5], E: [1, 0.5] } as const;
+
+/** A frame that folds shrinks to its title in draw.io. A frame has no connection points: near its title they would start a
+ * link. */
+export const frame = (folds: boolean) => ({ container: 1, recursiveResize: 0, collapsible: folds ? 1 : 0, points: '[]' });
+/** A node takes no drop, so a node or a shape dropped on it goes into the frame. Its `shape` is what a pill names in
+ * `targetShapes`: a pill that a person drags inside its node stays there. */
+export const NODE = { dropTarget: 0, shape: 'rectangle' } as const;
+/** What the editor can do with the file: the hover arrows, connections, folding, tooltips and guides. */
+export const EDITOR = { guides: 1, tooltips: 1, connect: 1, arrows: 1, fold: 1 } as const;
+
+/** The style of a pill as a target. It has one connection point at the outer tip. A group port has both tips: its inward
+ * links come from inside. */
+export const portTarget = (side: Face, onGroup: boolean) => ({
+  targetShapes: 'rectangle',
+  points: JSON.stringify((!onGroup ? [side] : side === 'N' || side === 'S' ? ['N', 'S'] as const : ['W', 'E'] as const).map(tip => [...outerPin[tip], 0])),
+});
+
+/** A place on a box, as fractions of its size. */
+export type Place = readonly [x: number, y: number];
+/** The connection points of each node, by id: one where each of its links attaches, so a moved end snaps back, and the hover
+ * arrows start a link elsewhere. Each place comes one time, from the top to the bottom and from the left to the right. */
+export function connectionPoints(ends: Iterable<readonly [owner: string, at: Place]>): (owner: string) => string {
+  const places = new Map<string, Place[]>();
+  for (const [owner, at] of ends) {
+    const own = places.get(owner) ?? [];
+    if (!own.some(q => q[0] === at[0] && q[1] === at[1])) places.set(owner, [...own, at].sort((a, b) => a[1] - b[1] || a[0] - b[0]));
+  }
+  return owner => JSON.stringify((places.get(owner) ?? []).map(at => [...at, 0]));
+}
+
+/** The dot at an end of a connector, which the connector paints, or no mark. */
+export const endMark = (dot: number | undefined, side: 'start' | 'end') => dot === undefined ? { [`${side}Arrow`]: 'none' }
+  : { [`${side}Arrow`]: 'oval', [`${side}Fill`]: 1, [`${side}Size`]: dot };
+
+/** The pin of a link end at a place on the cell that it attaches to. */
+export const pinned = (prefix: 'exit' | 'entry', [x, y]: Place) => ({ [`${prefix}X`]: x, [`${prefix}Y`]: y, [`${prefix}Perimeter`]: 0 });

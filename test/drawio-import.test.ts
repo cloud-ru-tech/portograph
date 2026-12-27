@@ -463,16 +463,15 @@ describe('import-drawio group ports', () => {
   });
 
   it('uses the bound frame after a reparent and reads a relative child with an offset', async () => {
-    const edit = await editor(), box = edit.box('rack'), s = edit.box(spare);
+    const edit = await editor(), box = edit.box('rack');
     edit.cell(spare).setAttribute('parent', 'pg:sheet');
     edit.centreAt(spare, box.x + box.w / 2, box.y + box.h);
     const r = await read(edit);
     expect(line(r.layout, 'rack', 'ports')).toBe('E jack - jack#2 S spare W align feed');
     expect(r.reports).toContainEqual(expect.stringContaining('parent ' + spare));
     edit.cell(spare).setAttribute('parent', 'rack');
-    const g = edit.geometry(spare), offset = edit.doc.createElement('mxPoint');
-    g.setAttribute('relative', '1'); g.setAttribute('x', '0.5'); g.setAttribute('y', '1');
-    offset.setAttribute('as', 'offset'); offset.setAttribute('x', String(-s.w / 2)); offset.setAttribute('y', String(-s.h / 2)); g.appendChild(offset);
+    edit.geometry(spare).setAttribute('x', '0.25'); edit.geometry(spare).setAttribute('y', '1');
+    edit.centreAt(spare, box.x + box.w / 2, box.y + box.h);
     expect((await read(edit)).layout).toBe(r.layout);
   });
 
@@ -723,14 +722,13 @@ describe('import-drawio edits', () => {
 
   it('reads the side and the order of the ports', async () => {
     const input = fixtureInput(), edit = new Edit(await exportDrawio(input, fixtureLayout()));
-    const p1 = edit.geometry('pg:port:sw.p1#1'), p2 = edit.geometry('pg:port:sw.p2#1');
-    const x1 = p1.getAttribute('x')!, x2 = p2.getAttribute('x')!;
-    p1.setAttribute('x', x2); p2.setAttribute('x', x1);
+    const [p1, p2] = ['p1', 'p2'].map(p => centre(edit.box(`pg:port:sw.${p}#1`))) as [[number, number], [number, number]];
+    edit.centreAt('pg:port:sw.p1#1', ...p2).centreAt('pg:port:sw.p2#1', ...p1);
     const swapped = await importDrawio(input, edit.text());
     expect(line(swapped.layout, 'sw', 'ports')).toBe('N p2 p1 - p3');
     // p3 goes to the S side: N has two ports now, so the gap goes.
-    const sw = edit.box('sw'), p3 = edit.geometry('pg:port:sw.p3#1');
-    p3.setAttribute('y', String(sw.h - Number(p3.getAttribute('height')) / 2));
+    const sw = edit.box('sw');
+    edit.centreAt('pg:port:sw.p3#1', centre(edit.box('pg:port:sw.p3#1'))[0], sw.y + sw.h);
     const moved = await importDrawio(input, edit.text());
     expect(line(moved.layout, 'sw', 'ports')).toBe('N p2 p1 S p3');
   });
@@ -1036,9 +1034,8 @@ describe('review 14: the final comparison reports each edit that the layout file
     const input = sheet('g: {}', '  a: {group: g, ports: [p]}\n  b: {group: g}\n', '  - [a.p, b]\n');
     const layout = 'layout: 1\nnodes: {a: 1 1, b: 3 3}\nports: {a: S p}\nlinks: {a.p~b: P W h2}\n';
     const edit = new Edit(await exportDrawio(input, layout));
-    const a = edit.box('a'), pill = edit.geometry('pg:port:a.p#1');
-    pill.setAttribute('y', String(-Number(pill.getAttribute('height')) / 2));
-    void a;
+    const a = edit.box('a');
+    edit.centreAt('pg:port:a.p#1', a.x + a.w / 2, a.y);
     const result = await importDrawio(input, edit.text());
     expect(line(result.layout, 'a', 'ports')).toBe('N p');
     expect(names(result, 'a.p~b')).toBe(true);

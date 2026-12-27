@@ -45,8 +45,8 @@ describe('sheet exports', () => {
     expect(cells.get('a')!.getAttribute('parent')).toBe('inner');
     expect(cells.get('b')!.getAttribute('parent')).toBe('outer');
     expect(cells.get('a.p~b.q')!.getAttribute('edge')).toBe('1');
-    expect(cells.get('a.p~b.q')!.getAttribute('source')).toBe('a');
-    expect(cells.get('a.p~b.q')!.getAttribute('target')).toBe('b');
+    expect(cells.get('a.p~b.q')!.getAttribute('source')).toBe('pg:port:a.p#1');
+    expect(cells.get('a.p~b.q')!.getAttribute('target')).toBe('pg:port:b.q#1');
   });
   it('makes a real PNG at twice the SVG canvas size', () => {
     const png = renderPng(input, geometry, routes);

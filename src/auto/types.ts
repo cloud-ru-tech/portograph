@@ -99,6 +99,8 @@ export interface Body extends Item, Rect {
   /** A group title painted over chords. Absent keeps the title clear. */
   titleHalo?: true;
 }
+/** The parts of a body that a paint order reads. */
+export type TreeBody = Rect & Pick<Body, 'id' | 'parent' | 'kind' | 'titleHalo' | 'titleBox'>;
 export interface Terminal extends Pin, Rect { side: Face }
 export interface Scene {
   items: Body[];

@@ -112,7 +112,8 @@ function geometryOf(element: XmlElement | undefined, collapsed: boolean): Drawio
 
 /**
  * The absolute box of a vertex. A child adds the place of its parent vertex. A child with relative geometry (drawio
- * `relative="1"`) is at the fraction x, y of the parent box, plus its offset.
+ * `relative="1"`) is at the fraction x, y of the parent box, plus its offset. On the layer, which has no size, only the
+ * offset counts.
  */
 export function absoluteBox(cells: Map<string, DrawioCell>, id: string, seen: Set<string> = new Set()): Box | undefined {
   const cell = cells.get(id);
@@ -121,9 +122,8 @@ export function absoluteBox(cells: Map<string, DrawioCell>, id: string, seen: Se
   seen.add(id);
   const parent = cell.parent === undefined ? undefined : absoluteBox(cells, cell.parent, seen);
   seen.delete(id);
-  if (!parent) return { x: g.x, y: g.y, w: g.w, h: g.h };
-  if (g.relative) return { x: parent.x + g.x * parent.w + g.offset[0], y: parent.y + g.y * parent.h + g.offset[1], w: g.w, h: g.h };
-  return { x: parent.x + g.x, y: parent.y + g.y, w: g.w, h: g.h };
+  const { x, y, w, h } = parent ?? { x: 0, y: 0, w: 0, h: 0 };
+  return g.relative ? { x: x + g.x * w + g.offset[0], y: y + g.y * h + g.offset[1], w: g.w, h: g.h } : { x: x + g.x, y: y + g.y, w: g.w, h: g.h };
 }
 
 /**
@@ -133,4 +133,11 @@ export function absoluteBox(cells: Map<string, DrawioCell>, id: string, seen: Se
 export function edgePoints(cells: Map<string, DrawioCell>, cell: DrawioCell): Point[] {
   const origin = cell.parent === undefined ? undefined : absoluteBox(cells, cell.parent);
   return (cell.geometry?.points ?? []).map(([x, y]) => [x + (origin?.x ?? 0), y + (origin?.y ?? 0)] as Point);
+}
+
+/** Two edges have the same line, to `tolerance` px: the same waypoints in the same parent, which a person moved or resized, or
+ * the same waypoints on the sheet, since draw.io changes the parent of an edge on its own. */
+export function sameLine(cells: Map<string, DrawioCell>, a: DrawioCell, others: Map<string, DrawioCell>, b: DrawioCell, tolerance: number): boolean {
+  const same = (p: Point[], q: Point[]) => p.length === q.length && p.every((v, i) => Math.abs(v[0] - q[i]![0]) <= tolerance && Math.abs(v[1] - q[i]![1]) <= tolerance);
+  return (a.parent === b.parent && same(a.geometry?.points ?? [], b.geometry?.points ?? [])) || same(edgePoints(cells, a), edgePoints(others, b));
 }

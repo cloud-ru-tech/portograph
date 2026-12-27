@@ -12,7 +12,7 @@
 import type { Endpoint, InputDocument } from '../schema.js';
 import { endpointPort } from '../layout-file/ends.js';
 import { portSlotOwner } from '../layout-file/types.js';
-import { readPorts, sideOf } from './ports.js';
+import { endSide, readPorts } from './ports.js';
 import { checkLayoutText, isNotApplied } from '../layout-file/check.js';
 import type { LayoutCheck } from '../layout-file/check.js';
 import { stringifyLayout, cellText } from '../layout-file/serialize.js';
@@ -26,7 +26,7 @@ import type { AttachEnd, Channel, LayoutIssue, ResolvedLayout, Side, TitleAnchor
 import { AxisGrid } from './grid.js';
 import { compareRenders, Locator } from './compare.js';
 import type { Track } from './grid.js';
-import { absoluteBox, edgePoints, readDrawio } from './model.js';
+import { absoluteBox, edgePoints, readDrawio, sameLine } from './model.js';
 import type { Box, DrawioCell, Point } from './model.js';
 
 export { readDrawio } from './model.js';
@@ -152,7 +152,10 @@ export async function importDrawio(authored: InputDocument, drawio: string, opti
     state = attempt();
   }
 
-  const reports = [...missingGeometry, ...portReports, ...state.reports];
+  // The first form has no relative cell, and draw.io does not make one.
+  const unmarked = form === undefined && [...reference.keys()].some(id => !groupIds.has(id) && edited.get(id)?.vertex && edited.get(id)?.geometry?.relative && !reference.get(id)?.geometry?.relative)
+    ? ['origin pg:root: the file has cells of a newer form but no pg-form; that attribute was deleted in drawio, so the reports of this import are not reliable; put pg-form back, or start from a new export'] : [];
+  const reports = [...unmarked, ...missingGeometry, ...portReports, ...state.reports];
   if ((drawio.match(/<diagram\b/g) ?? []).length > 1) reports.push('pages pg:diagram: the import reads only the first page of the drawio file; the other pages are not read');
   const reverts = new Map<string, number>();
   const restored = hasFramePorts ? state.check.resolved ?? original : original;
@@ -440,7 +443,7 @@ function keepEndsOfDeletedPorts(reference: Map<string, DrawioCell>, edited: Map<
   }
 }
 
-/** An edge changed when its ends, its pinned points, its style or its line in absolute pixels changed. */
+/** An edge changed when its ends, its pinned points, its style or its line changed. */
 function edgeChanged(refCells: Map<string, DrawioCell>, a: DrawioCell, curCells: Map<string, DrawioCell>, b: DrawioCell): boolean {
   if (a.source !== b.source || a.target !== b.target) return true;
   for (const key of ['exitX', 'exitY', 'entryX', 'entryY']) {
@@ -448,8 +451,7 @@ function edgeChanged(refCells: Map<string, DrawioCell>, a: DrawioCell, curCells:
     if ((x === undefined) !== (y === undefined) || (x !== undefined && Math.abs(Number(x) - Number(y)) > 1e-3)) return true;
   }
   if ((a.style.get('edgeStyle') ?? 'none') !== (b.style.get('edgeStyle') ?? 'none')) return true;
-  const p = edgePoints(refCells, a), q = edgePoints(curCells, b);
-  return p.length !== q.length || p.some((pt, i) => Math.abs(pt[0] - q[i]![0]) > SAME || Math.abs(pt[1] - q[i]![1]) > SAME);
+  return !sameLine(refCells, a, curCells, b, SAME);
 }
 
 /**
@@ -497,7 +499,7 @@ function deriveRoute(input: InputDocument, id: string, index: number, before: Va
   portSide: Map<string, Side>, cols: AxisGrid, rows: AxisGrid): Route | string {
   const link = input.links[index]!;
   const ends = [link.from, link.to] as const;
-  // The writer pins a group port on its own cell, a node port on the node.
+  // An end with a drawn port is pinned on the cell of that port. In a file of the first form that is only a group port.
   // The caller already checked both cell ids against the reference.
   const boxes = [cell.source, cell.target].map(id => id === undefined ? undefined : absoluteBox(edited, id));
   if (!boxes[0] || !boxes[1]) return 'an end of the edge has no box in the drawio file';
@@ -517,7 +519,7 @@ function deriveRoute(input: InputDocument, id: string, index: number, before: Va
     const ownerOf = { kind: 'node' in e ? 'node' as const : 'group' as const, id: owner(e) };
     if (key && portSide.has(key)) return { owner: ownerOf, point: key, side: portSide.get(key)!, order: 0, placed: true };
     const next = (k === 0 ? points[0] : points.at(-1)) ?? centre(boxes[1 - k]!);
-    const side = pinned ? sideOf(box, pinned).side : towards(box, next);
+    const side = pinned ? endSide(edited, e, k === 0 ? cell.source! : cell.target!, pinned).side : towards(box, next);
     const old = before === 'auto' ? undefined : k === 0 ? before.from : before.to;
     return { owner: ownerOf, point: `${id}:${k === 0 ? 'from' : 'to'}`, side, order: 0, ...(old && old.side === side && old.position !== undefined ? { position: old.position } : {}) };
   };
