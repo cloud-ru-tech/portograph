@@ -5,7 +5,8 @@
  * Checks, by the name in the column `checks`:
  *   removal     After a pure removal every node, frame and port that stays keeps its place and size, unless no such drawing is valid, not
  *               with a longer search either.
- *   need        A result at level 2 without a gain has no valid drawing at level 1, not with a longer search either.
+ *   need        A result at level 2 without a gain has no valid drawing at level 1, not with a longer search either. Or it has less motion
+ *               than that one and leaves alone all that the edit did not change (`leavesAlone`).
  *   links       The added and removed links of the report are the ones of the edit.
  *   preference  Each preferred relation that the drawing at level 1 keeps holds in the result.
  *   report      Each added, removed or changed object, port and route is in the report with its places, and nothing in the report is
@@ -17,6 +18,8 @@
 
 /** How much more work than an ordinary search the search of `need` can use. */
 const LONGER = 4;
+/** The price of a moved node beside its way, in px (`NODE_WAY` of the engine). */
+const NODE_WAY = 40;
 /** Two places nearer than this, in px, are one: the roundoff of a centre. */
 const STILL = 1e-5;
 
@@ -112,6 +115,42 @@ function busesOf({ ids, nextIds, old, drawing }, sources) {
   return found;
 }
 
+/** The nodes, groups and duos of an input, by the id of their box: what the author wrote on each, and the box round it. */
+function boxesOf(doc) {
+  const duoOf = new Map(Object.entries(doc.duos ?? {}).flatMap(([id, duo]) => duo.nodes.map((node) => [node, `:duo:${id}`])));
+  return new Map([...Object.entries(doc.nodes).map(([id, node]) => [id, { text: textOf({ ...node, group: undefined }), parent: duoOf.get(id) ?? (node.group || undefined) }]),
+    ...Object.entries(doc.duos ?? {}).map(([id, duo]) => [`:duo:${id}`, { text: textOf({ ...duo, nodes: undefined }), parent: doc.nodes[duo.nodes[0]].group || undefined }]),
+    ...Object.entries(doc.groups).map(([id, group]) => [id, { text: textOf({ ...group, parent: undefined }), parent: group.parent || undefined }])]);
+}
+
+/** Whether a result leaves alone all that the edit did not change: a node, group or duo with the same text in the same box round it. Each such
+ * node keeps its centre, each frame and bus holds its old box, and each linked port or link end of them keeps its place. A new link changes
+ * none of its two nodes. */
+function leavesAlone(edit) {
+  const { doc, next, ids, nextIds, old, drawing } = edit, before = boxesOf(doc), after = boxesOf(next), sources = oldLinks(edit), buses = busesOf(edit, sources), oldItems = byId(old.items);
+  const lifted = (id) => { let up = before.get(id).parent; while (up !== undefined && !after.has(up)) up = before.get(up).parent; return up; };
+  const elsewhere = (id) => id !== undefined && ((before.has(id) && lifted(id) !== after.get(id).parent) || elsewhere(after.get(id).parent));
+  const changed = (id) => after.has(id) && (before.get(id)?.text !== after.get(id).text || elsewhere(id));
+  const holds = (a, b) => a.x <= b.x + STILL && a.y <= b.y + STILL && a.x + a.w >= b.x + b.w - STILL && a.y + a.h >= b.y + b.h - STILL;
+  const boxes = drawing.items.every((b) => { const was = b.mesh ? buses.get(b.id) : oldItems.get(b.id); return was?.kind !== b.kind || changed(b.id) || (holds(b, was) && (b.kind !== 'node' || near(centre(b), centre(was)))); });
+  // A named port by its name, and an unnamed end by its link.
+  const pins = byId(drawing.pins), oldPins = byId(old.pins), wires = byId(drawing.links), oldWires = byId(old.links), pairs = drawing.pins.filter((p) => p.kind === 'named' && oldPins.has(p.id)).map((p) => [oldPins.get(p.id), p]);
+  for (const [i, { from, sure }] of sources.entries()) {
+    const wire = wires.get(nextIds[i]), was = sure ? oldWires.get(ids[from[0]]) : undefined;
+    if (!wire || !was) continue;
+    const now = [pins.get(wire.from), pins.get(wire.to)], then = [oldPins.get(was.from), oldPins.get(was.to)], turned = now[0].owner !== then[0].owner && now[0].owner === then[1].owner;
+    if (turned) then.reverse();
+    pairs.push(...now.flatMap((p, k) => (p.kind !== 'named' && then[k].kind !== 'named' && p.owner === then[k].owner ? [[then[k], p]] : [])));
+  }
+  return boxes && pairs.every(([was, p]) => !was.active || !p.active || changed(p.owner) || (was.side === p.side && near(centre(was), centre(p))));
+}
+
+/** The motion that a reader sees: the way of each old node with another centre, and a price for the node. */
+function motionOf(old, drawing) {
+  const before = byId(old.items);
+  return drawing.items.reduce((sum, b) => { const was = before.get(b.id); if (b.kind !== 'node' || was?.kind !== 'node') return sum; const p = centre(was), q = centre(b); return near(p, q) ? sum : sum + NODE_WAY + Math.hypot(q.x - p.x, q.y - p.y); }, 0);
+}
+
 /** The objects, boxes, ports and routes with a change, against the lists of the report. */
 function reportProblems(edit) {
   const { doc, next, ids, nextIds, report, old, drawing } = edit, found = [], oldItems = byId(old.items), oldPins = byId(old.pins), bodies = byId(drawing.items), pins = byId(drawing.pins), sources = oldLinks(edit);
@@ -189,7 +228,8 @@ export function editProblems(api, edit, levelOne) {
       ...drawing.pins.filter((p) => p.kind === 'named' && had.get(name(p)) === has.get(name(p)) && !still(p, pins.get(p.id))).map((p) => `port ${p.id} moved`)];
     if (report.gain || (moved.length > 0 && levelOne(LONGER, true))) add('removal', moved);
   }
-  if (report.level === 2 && !report.gain && levelOne(LONGER)) add('need', ['a longer search finds a valid drawing at level 1']);
+  const first = report.level === 2 && !report.gain ? levelOne(LONGER) : undefined;
+  if (first && !(motionOf(old, drawing) < motionOf(old, first) && leavesAlone(edit))) add('need', ['a longer search finds a valid drawing at level 1']);
   add('links', linkProblems(edit));
   if (report.gain && next.placement?.some((relation) => relation.strength === 'preferred')) {
     const held = (d) => new Map(api.placementReport(next, d).map((r) => [JSON.stringify([r.operator, r.ids]), r.held])), after = held(drawing), base = levelOne(1);

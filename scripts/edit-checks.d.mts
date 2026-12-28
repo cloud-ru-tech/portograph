@@ -3,4 +3,4 @@ import type { Drawing } from '../src/auto/types.js';
 import type { IncrementalReport, placementReport } from '../src/index.js';
 /** The rules of an incremental layout; see `edit-checks.mjs`. */
 export interface Edit { doc: InputDocument; next: InputDocument; ids: string[]; nextIds: string[]; origin: number[]; report: IncrementalReport; old: Drawing; drawing: Drawing }
-export function editProblems(api: { placementReport: typeof placementReport }, edit: Edit, levelOne: (more: number, firm?: boolean) => unknown): Record<string, string[]>;
+export function editProblems(api: { placementReport: typeof placementReport }, edit: Edit, levelOne: (more: number, firm?: boolean) => Drawing | undefined): Record<string, string[]>;

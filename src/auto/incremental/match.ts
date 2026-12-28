@@ -25,6 +25,9 @@ export interface AuthoredEdit {
   removed: ReadonlySet<string>;
   /** The links whose ends, direction or content changed. */
   edited: ReadonlySet<string>;
+  /** The items that the author changed: new ones, and those with another content, another group, or a new, changed or
+   * removed port. All in a group that went to another group is here too. A new link changes none of its two nodes. */
+  touched: ReadonlySet<string>;
   /** The ports that had no link and have one. */
   spare: ReadonlySet<string>;
   /** The drawn links, mesh taps too, that the author added or changed, or that end on a new or changed node, group or
@@ -141,12 +144,11 @@ function same(a: unknown, b: unknown): boolean {
 /** The two contents of an object that `keys` name are equal. */
 const alike = <T extends object>(a: T, b: T, keys: readonly (keyof T)[]) => keys.every(key => same(a[key], b[key]));
 
-/** Whether the author changed the node or group `item`: its content, or the group that it is in. A member of a removed
- * group did not change. */
-function itemChanged(item: Item, bodies: ReadonlyMap<string, Body>, oldItems: ReadonlyMap<string, Body>, stay: ReadonlySet<string>) {
-  const was = bodies.get(item.id);
-  if (!was || !alike<Item>(item, was, ['title', 'class', 'icon', 'cardIcon', 'stackedIcon', 'description', 'contentStyle', 'titleSide'])) return true;
-  let up = was.parent;
+/** Whether the content of an item is new or another one. */
+const contentChanged = (item: Item, was: Body | undefined) => !was || !alike<Item>(item, was, ['title', 'class', 'icon', 'cardIcon', 'stackedIcon', 'description', 'contentStyle', 'titleSide']);
+/** Whether the author put the item `was` in another group. A member of a removed group did not change. */
+function regrouped(item: Item, was: Body | undefined, bodies: ReadonlyMap<string, Body>, oldItems: ReadonlyMap<string, Body>, stay: ReadonlySet<string>) {
+  let up = was?.parent;
   while (up !== undefined && !stay.has(up)) up = oldItems.get(up)?.parent;
   return item.parent !== undefined && !bodies.has(item.parent) || up !== (item.parent === undefined ? undefined : bodies.get(item.parent)!.id);
 }
@@ -211,7 +213,8 @@ export function matchPrevious(net: Network, old: Drawing, contents?: Contents): 
 
   const paired = new Set(partners.values()), added = new Set([...now.keys()].filter(id => !pairs.has(id)));
   const edited = new Set([...pairs].filter(([id, { was }]) => { const link = now.get(id)!; return link.ends !== was.ends || link.content !== was.content; }).map(([id]) => id));
-  const stay = new Set([...bodies.values()].map(b => b.id)), changed = new Set(net.items.filter(b => !b.mesh && itemChanged(b, bodies, oldItems, stay)).map(b => b.id));
+  const stay = new Set([...bodies.values()].map(b => b.id)), elsewhere = new Set(net.items.filter(b => !b.mesh && regrouped(b, bodies.get(b.id), bodies, oldItems, stay)).map(b => b.id));
+  const changed = new Set(net.items.filter(b => !b.mesh && (elsewhere.has(b.id) || contentChanged(b, bodies.get(b.id)))).map(b => b.id));
   const authorLink = (id: string) => added.has(id) || edited.has(id);
   const pinChanged = (p: Pin) => { const q = pins.get(p.id); return !!q && p.kind === 'named' && !alike<Pin>(p, q, ['label', 'class']); };
   const authorEnd = (id: string) => { const p = newPins.get(id)!; return changed.has(p.owner) || pinChanged(p); };
@@ -220,9 +223,12 @@ export function matchPrevious(net: Network, old: Drawing, contents?: Contents): 
   const wires = new Set(net.links.filter(w => authorEnd(w.from) || authorEnd(w.to) || (isTap(w) ? atTap(w) : authorLink(w.id))).map(w => w.id));
   const removal = !added.size && !edited.size && !changed.size && !net.pins.some(p => p.kind === 'named' && !pins.has(p.id) && !oldPins.has(p.id)) && !net.pins.some(p => pinChanged(p));
   const spare = new Set(net.pins.filter(p => p.active && pins.get(p.id)?.active === false).map(p => p.id));
+  const kept = new Set([...pins.values()].map(p => p.id)), declared = (list: readonly Pin[], stays: (p: Pin) => boolean) => list.filter(p => p.kind === 'named' && !stays(p)).map(p => p.owner);
+  const within = (id: string | undefined): boolean => id !== undefined && (elsewhere.has(id) || within(newItems.get(id)?.parent));
+  const touched = new Set([...changed, ...declared(net.pins, p => pins.has(p.id) && !pinChanged(p)), ...declared(old.pins, p => kept.has(p.id)), ...net.items.filter(b => within(b.id)).map(b => b.id)]);
   const { relations } = net;
   // Measured on the old boxes: a relation with a new object has no record there.
   const held = relations?.preferences.length ? checkPlacement(relations, { items: net.items.flatMap(b => bodies.get(b.id) ?? []), pins: net.pins.flatMap(p => pins.get(p.id) ?? []) }).held : [];
   const lost = (next: PlacementScene) => { const holds = held.length ? new Set(checkPlacement(relations!, next).held) : undefined; return held.filter(key => !holds!.has(key)).length; };
-  return { bodies, pins, links, former, partners, lost, unreliable, edit: { added, removed: new Set([...was.keys()].filter(id => !paired.has(id))), edited, spare, wires, removal } };
+  return { bodies, pins, links, former, partners, lost, unreliable, edit: { added, removed: new Set([...was.keys()].filter(id => !paired.has(id))), edited, touched, spare, wires, removal } };
 }

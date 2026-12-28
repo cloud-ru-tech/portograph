@@ -1,9 +1,10 @@
+import { eps } from '../box.js';
 import { center } from '../place.js';
 import type { Kept } from './keep.js';
 import type { Match } from './match.js';
-import type { Give } from './stage.js';
+import { holds, type Give } from './stage.js';
 import { violations } from './units.js';
-import type { Drawing, Network } from '../types.js';
+import type { Drawing, Network, Rect } from '../types.js';
 
 /** What may move at level 2. `released` nodes give up their place; the others give `give` (R-e of the design). `firm`: at
  * level 1, no standing box even grows. `anywhere`: at level 1 and for a clear gain after it, an object without a place beside
@@ -38,6 +39,14 @@ export function nearby(net: Network, old: Drawing, match: Match, kept: Kept): Ne
   const beside = net.items.filter(b => stands(b.id) && !known.has(b.id) && b.parent !== undefined && groups.has(b.parent)).map(b => ({ id: b.id, way: away(b.id) }))
     .sort((a, b) => a.way - b.way || (a.id < b.id ? -1 : 1)).map(b => b.id);
   return { touched: touched.slice(0, TOUCHED), beside: beside.slice(0, NEIGHBOURS), labels: net.links.some(l => l.label && kept.links.has(l.id)) };
+}
+
+/** Whether a drawing leaves alone all that the author did not change: each node keeps its centre, each frame and bus still
+ * holds its old box, and each port or link end of them that had a link keeps its place. */
+export function leavesAlone({ bodies, pins, edit }: Match, next: Pick<Drawing, 'items' | 'pins'>): boolean {
+  const still = (a: Rect, b: Rect) => Math.abs(center(a).x - center(b).x) <= eps && Math.abs(center(a).y - center(b).y) <= eps;
+  return next.items.every(b => { const was = bodies.get(b.id); return !was || edit.touched.has(b.id) || (holds(b, was) && (b.kind !== 'node' || still(b, was))); }) &&
+    next.pins.every(p => { const was = pins.get(p.id); return !was?.active || !p.active || edit.touched.has(p.owner) || (p.side === was.side && still(p, was)); });
 }
 
 /** The steps of a repair, the smallest change first. The searches of one step are compared; the first step with a valid

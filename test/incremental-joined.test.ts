@@ -83,10 +83,11 @@ describe('an object of the edit without a place beside the others', () => {
     expect(report.level).toBe(1);
     expect(report.movedNodes.map(n => n.id)).toEqual([target.split(' ')[0]]);
   });
-  // The first level with a valid drawing gives the result (R-e), also when level 2 has a shorter way for the same nodes.
-  it('takes a far place in the free room before level 2', () => {
+  // The free room is 233 px away here. Level 2 moves one of the two nodes by 17 px, and nothing that the author did not change.
+  it('stays near its old place when level 2 moves only that object, and less', () => {
     const report = edit('a-member-widened-after-pack', d => { d.duos = { pair: { nodes: ['core1', 'core2'], label: 'Pair' } } as InputDocument['duos']; });
-    expect(report).toMatchObject({ level: 1, movedNodes: [{ id: 'core1' }, { id: 'core2' }] });
+    expect(report).toMatchObject({ level: 2, movedNodes: [{ id: 'core1' }] });
+    expect(report.movedNodes[0]!.distance).toBeLessThan(20);
   });
   it('is in reach of the search that the edit corpus takes as the proof of level 2', () => {
     const d = parseTopology(readFileSync('goldens/synthetic/a-member-widened-after-pack.yaml', 'utf8')), next = structuredClone(d);

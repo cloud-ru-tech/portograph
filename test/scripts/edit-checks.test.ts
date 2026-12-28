@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { autoLayout, linkIds, parse, placementReport, restoreAutoLayout, saveAutoLayout } from '../../src/index.js';
+import type { Drawing } from '../../src/auto/types.js';
 import { editProblems } from '../../scripts/edit-checks.mjs';
 
 const base = 'portograph: 3\nnodes: {a: {ports: [p]}, b: {}, c: {}}\nlinks: [[a, b], [b, c]]';
@@ -9,7 +10,7 @@ function edit(text: string, origin: number[], from = base) {
   return structuredClone({ doc, next, ids: linkIds(doc), nextIds: linkIds(next), origin, report: search.incremental!, old: restoreAutoLayout(doc, saved), drawing: search.recommended.drawing });
 }
 const removal = () => edit(base.replace(', [b, c]', ''), [0]), addition = () => edit(base.replace('[b, c]', '[b, c], [a.p, c]'), [0, 1, -1]);
-const checks = (e: ReturnType<typeof edit>, levelOne: (more: number, firm?: boolean) => unknown = () => undefined) => Object.keys(editProblems({ placementReport }, e, levelOne));
+const checks = (e: ReturnType<typeof edit>, levelOne: (more: number, firm?: boolean) => Drawing | undefined = () => undefined) => Object.keys(editProblems({ placementReport }, e, levelOne));
 
 describe('the rules of the edit corpus', () => {
   it('hold for a removal and for a new link', () => {
@@ -20,7 +21,7 @@ describe('the rules of the edit corpus', () => {
     const e = removal(), node = e.drawing.items.find(b => b.id === 'c')!, from = { x: node.x + node.w / 2, y: node.y + node.h / 2 };
     node.x += 10;
     e.report.movedNodes.push({ id: 'c', from, to: { ...from, x: from.x + 10 }, distance: 10 });
-    expect(checks(e, (_more, firm) => firm)).toEqual(['removal']);
+    expect(checks(e, (_more, firm) => firm ? e.drawing : undefined)).toEqual(['removal']);
     expect(checks(e)).toEqual([]);
   });
   it('find a level 2 without need', () => {
@@ -28,6 +29,19 @@ describe('the rules of the edit corpus', () => {
     e.report.level = 2;
     expect(checks(e, () => e.drawing)).toEqual(['need']);
     expect(checks(e)).toEqual([]);
+  });
+  it('permit a level 2 with less motion that leaves alone all that the edit did not change', () => {
+    const shift = (d: Drawing, id: string, by: number) => { d.items.find(b => b.id === id)!.x += by; return d; };
+    const sample = () => { const e = edit('portograph: 3\ngroups: {g: {}}\nnodes: {a: {ports: [p]}, b: {}, c: {label: C2}, d: {group: g}}\nlinks: [[a, b], [b, c], [d, b]]', [0, 1, 2], 'portograph: 3\ngroups: {g: {}}\nnodes: {a: {ports: [p]}, b: {}, c: {label: C1}, d: {group: g}}\nlinks: [[a, b], [b, c], [d, b]]'); e.report.level = 2; return e; };
+    const problems = (change: (d: Drawing) => unknown, way = 300) => { const e = sample(), first = shift(structuredClone(e.drawing), 'c', way); change(e.drawing); return checks(e, () => first).includes('need'); };
+    expect(problems(() => {})).toBe(false);
+    // The author changed c only.
+    expect(problems(d => shift(d, 'c', 100))).toBe(false);
+    expect(problems(d => shift(d, 'c', 100), 50)).toBe(true);
+    expect(problems(d => shift(d, 'b', 10))).toBe(true);
+    expect(problems(d => shift(d, 'g', 10))).toBe(true);
+    expect(problems(d => { d.items.find(b => b.id === 'g')!.w += 10; })).toBe(false);
+    expect(problems(d => { d.pins.find(p => p.owner === 'a' && p.active)!.y += 5; })).toBe(true);
   });
   it('find a link that the report misses or invents', () => {
     const e = addition(), gone = removal();
@@ -94,10 +108,10 @@ describe('the rules of the edit corpus', () => {
   it('take the removal of an idle port as a removal', () => {
     const sample = () => { const e = edit(base.replace('a: {ports: [p]}', 'a: {}'), [0, 1]), node = e.drawing.items.find(b => b.id === 'c')!, from = { x: node.x + node.w / 2, y: node.y + node.h / 2 }; return { e, node, from }; };
     const { e, node, from } = sample();
-    expect(checks(e, (_more, firm) => firm)).toEqual([]);
+    expect(checks(e, (_more, firm) => firm ? e.drawing : undefined)).toEqual([]);
     node.x += 20;
     e.report.movedNodes.push({ id: 'c', from, to: { ...from, x: from.x + 20 }, distance: 20 });
-    expect(checks(e, (_more, firm) => firm)).toEqual(['removal']);
+    expect(checks(e, (_more, firm) => firm ? e.drawing : undefined)).toEqual(['removal']);
   });
   it('find a preferred relation that a gain gives up', () => {
     const e = addition(), related = parse(base.replace('[b, c]', '[b, c], [a.p, c]') + '\nplacement: [{sameRow: [a, b, c], strength: preferred}]'), moved = structuredClone(e.drawing), at = e.drawing.items.find(b => b.id === 'a')!.y;

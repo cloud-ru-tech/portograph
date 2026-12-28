@@ -20,7 +20,7 @@ export interface PortPlace extends Point { side: Face }
 
 export interface IncrementalReport {
   /** 0: no geometric edit. 1: the other objects stay. 2: objects near the edit moved, because no drawing at level 1 was
-   * valid or for a clear gain (`gain`). `full`: an ordinary layout, because `allowFull` permits it. */
+   * valid or for a clear gain (`gain`), or only objects of the edit moved, and less than at level 1. `full`: an ordinary layout, because `allowFull` permits it. */
   level: 0 | 1 | 2 | 'full';
   added: ObjectChange;
   removed: ObjectChange;

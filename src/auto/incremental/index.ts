@@ -7,8 +7,9 @@ import { keepPrevious, type Kept } from './keep.js';
 import { matchPrevious, type Contents, type Match } from './match.js';
 import { mend, type Failed } from './mend.js';
 import { propose, taskOf, type Choice, type Drawn, type Task } from './propose.js';
-import { nearby, repairs, type Relax } from './relax.js';
+import { leavesAlone, nearby, repairs, type Relax } from './relax.js';
 import { describe, IncrementalLayoutError, type IncrementalReport } from './report.js';
+import { effort } from './stage.js';
 import type { WireWork } from './wires.js';
 import type { Candidate } from '../ranking.js';
 import type { Drawing, Network } from '../types.js';
@@ -115,8 +116,9 @@ function search(edit: Edit, relax: Relax, better: Better, proposals: number, sca
  * sibling has to move. An old link gets another route only when a new object stands on it.
  *
  * Level 2: when level 1 has no valid drawing, the objects round the edit give up a little more in each step (`repairs`),
- * and the first step with a valid drawing gives the result. When level 1 has one, a node near the edit moves only for a
- * clear gain (`limit`).
+ * and the first step with a valid drawing gives the result. When level 1 has one only in the free room of a frame, a drawing
+ * of level 2 with less motion that moves nothing but objects of the edit comes first (`leavesAlone`). Else a node near the
+ * edit moves only for a clear gain (`limit`).
  */
 export function layoutIncrement(net: Network, old: Drawing, contents?: Contents, limit: GainLimit = GAIN): { candidate: Candidate; report: IncrementalReport } {
   const { base, level, reasons, edit, kept, anywhere } = standing(net, old, contents);
@@ -134,8 +136,7 @@ function editOf(net: Network, old: Drawing, contents?: Contents): Edit {
 
 const FIRM: Relax = { released: new Set(), firm: true };
 /** The search of level 1. After a removal each box that stands keeps its size too, while a valid drawing exists so. When an
- * object of the edit has no place beside the others, all free room of its frame comes before level 2: the author changed that
- * object, and no other node has to move for it. */
+ * object of the edit has no place beside the others, it looks at all free room of its frame. */
 function atPlace(edit: Edit, proposals: number, scans: number): Found {
   const firm = edit.match.edit.removal ? search(edit, FIRM, calmer(edit), proposals, scans, 2 * scans) : undefined;
   if (firm?.best) return firm;
@@ -145,21 +146,25 @@ function atPlace(edit: Edit, proposals: number, scans: number): Found {
   return best ? { ...beside, best, anywhere: true } : beside;
 }
 
-/** The drawing with the least motion: at level 1, or at the first step of level 2 that has one. */
+/** The drawing with the least motion: at level 1, or at the first step of level 2 that has one. An object in the free room
+ * of its frame can go far from its old place. Then a drawing of level 2 comes first when it moves less and leaves alone all
+ * that the author did not change. */
 function standing(net: Network, old: Drawing, contents?: Contents) {
   const edit = editOf(net, old, contents), still = atPlace(edit, PROPOSALS, SCANS), { kept, anywhere } = still;
   let { reasons } = still;
-  if (still.best) return { edit, kept, base: still.best, level: 1 as const, reasons, anywhere };
+  const { best } = still, first = best && { edit, kept, base: best, level: 1 as const, reasons, anywhere };
+  if (first && !anywhere) return first;
   const spent = edit.work.scans, left = () => REPAIR_SCANS - (edit.work.scans - spent);
   for (const step of repairs(nearby(net, old, edit.match, kept))) {
     const found = step.flatMap(relax => edit.work.scans < LAST_SCANS ? search(edit, relax, calmer(edit), PROPOSALS, left()) : []), better = calmer(edit);
-    const base = found.flatMap(f => f.best ?? []).reduce<Drawn | undefined>((a, b) => a && !better(b, a) ? a : b, undefined);
-    if (base) return { edit, kept, base, level: 2 as const, reasons };
+    const valid = best ? found.flatMap(f => f.trials).filter(d => effort(d.moved) < effort(best.moved) && leavesAlone(edit.match, d.drawing)) : found.flatMap(f => f.best ?? []);
+    const base = valid.reduce<Drawn | undefined>((a, b) => a && !better(b, a) ? a : b, undefined);
+    if (base) return { edit, kept, base, level: 2 as const, reasons, anywhere: false };
     // The reasons that stay when more objects may move are the ones that a reader can act on.
     const open = found.flatMap(f => f.reasons);
     if (open.length) reasons = [...new Set(open)];
   }
-  return { edit, kept, base: undefined, level: 2 as const, reasons };
+  return first ?? { edit, kept, base: undefined, level: 2 as const, reasons, anywhere: false };
 }
 
 /** The links of the edit that `base` had to draw. One that keeps its old route brings nothing new to read. */

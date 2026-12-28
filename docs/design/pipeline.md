@@ -1233,11 +1233,12 @@ better drawing. When the first drawing fails, each step (growth, place, seat, re
 change of all of them, and a change that removes its fault stays. The number of complete drawings has a fixed bound (R4). Level 1
 keeps each old node. A box grows on the sides without linked ports (`growths`); a port that gets its first link holds no side
 and takes its seat after that. When an object of the edit has no place beside the others, one more search of level 1 looks at all
-free room of its frame (`anywhere`), before any other node moves. When level 1 has no
+free room of its frame (`anywhere`). The result is that drawing, or one of level 2 that moves less and leaves alone all that the author
+did not change (`leavesAlone`). When level 1 has no
 valid drawing, level 2 relaxes the neighbourhood of the edit in three steps (`repairs`): boxes grow with their linked
 ports; the ends of a link part for its label (`gap.ts`); one node takes another place, or the nodes beside shift, or the
 frames beside shift as blocks. Among the drawings of a step the one with the least motion wins (`effort`). A wire between two ends that shifted together goes with them. A level 2
-drawing replaces a valid level 1 drawing only for a clear gain (`gain.ts`), which counts crossings and severe detours of
+drawing replaces another valid level 1 drawing only for a clear gain (`gain.ts`), which counts crossings and severe detours of
 the links of the edit and never the cost, and it keeps the preferred relations of the level 1 drawing (`keepsPreferences`). With `allowFull`, a failure runs stages 2 to 9 and the report gives the reasons. The result
 saves, replays and exports as any drawing. User rules: [incremental layout](../incremental-layout.md).
 

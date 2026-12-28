@@ -45,8 +45,9 @@ stdout writes no saved layout, so set `--save-layout` to keep the chain of edits
 - A new node or group takes free space near its neighbours. When there is none, it takes any other free room
   in its group.
 - A node that the edit puts in another group, or in a new group or duo, stays when its old place is good there.
-  Else it looks for a place as a new node does. Its way can be long, because it goes before any motion of a
-  node that the edit does not change.
+  Else it looks for a place as a new node does. When that place is only in the free room of the group, a drawing
+  of level 2 comes first if it has less motion and leaves alone all that the edit does not change: no such node,
+  frame, bus or port with a link moves. A frame can still grow round its old place.
 - A new port takes a free place on its node. The node box can grow for it. An idle port, one without
   a link, can give its place to it.
 - A frame grows when this moves no sibling.
@@ -96,7 +97,7 @@ The report gives the level of the result.
 |---|---|
 | `0` | Each box, port and route stays. Only texts and the direction of a link can differ. The same topology gives the same saved layout, byte for byte. |
 | `1` | Each node that the edit does not change stays in place. A node with a longer name can grow there, and a node in another or a new group can move. |
-| `2` | Objects near the edit moved, or only their linked ports, because no drawing at level 1 was valid or for a clear gain. |
+| `2` | Objects near the edit moved, or only their linked ports, because no drawing at level 1 was valid or for a clear gain. Or only objects of the edit moved, and less than at level 1. |
 | `full` | No incremental drawing was valid, and `--allow-full` made an ordinary layout. |
 
 Each result is a complete drawing that passed the same checks as an ordinary layout, the required
