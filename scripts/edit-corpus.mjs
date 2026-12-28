@@ -1,12 +1,14 @@
 /**
  * The edit corpus: what the incremental layout does with small edits of the corpus sheets. It is a measuring tool and no gate.
  *
- * Usage: npm run edit-corpus -- <out.tsv> [--all | --sheets N] [--only text] [--no-full]      (builds dist/ first; see docs/gates.md)
+ * Usage: npm run edit-corpus -- <out.tsv> [--all | --sheets N] [--part I/N] [--only text] [--no-full]      (builds dist/ first; see docs/gates.md)
  *
  * Each sheet is laid out, saved, and changed by each seeded edit (`edit-lib.mjs`). The edited sheet is laid out with `incremental` on the
- * saved layout, and again in full for the comparison. The default is a fixed sample of 60 sheets, about a minute; `--all` takes every sheet.
+ * saved layout, and again in full for the comparison. The default is a fixed sample of 60 sheets, about a minute; `--all` takes every sheet, and
+ * `--part 1/4` one of four equal parts of the sheets, for a run in each lane.
  * Columns (`COLUMNS` below): `result` is `level 0`, `level 1`, `level 2`, `none` (no incremental drawing, `reason` says why) or `ERROR`. `checks` are the
- * failed checks of the corpus on the incremental drawing (save, replay, both exports), or `-`. `moved` counts the old nodes with another
+ * failed checks of the corpus on the incremental drawing (save, replay, both exports) and the broken rules of an incremental layout
+ * (`edit-checks.mjs`), or `-`. `moved` counts the old nodes with another
  * centre and `way` is the longest move in px, `resized` the old boxes with another size, `ports` the old ports with another place, and `edited`, `obstructed` and `relaxed` the old
  * links with another route. `gain` is the clear gain (crossings + severe detours), `warned` says whether the report has a warning. The summary on standard output has the share of each result and the reasons with their counts.
  */
@@ -16,21 +18,23 @@ import { join, resolve } from 'node:path';
 import process from 'node:process';
 import { pathToFileURL } from 'node:url';
 import { ROOT, corpusSheets, elapsed, oneLine, openPipeline, withGateLock } from './gate-lib.mjs';
+import { editProblems } from './edit-checks.mjs';
 import { EDITS, edited } from './edit-lib.mjs';
 import { measureLayout } from './sheet-check.mjs';
 import { isSheetWorker, runSheetWorker, sheetPool, sheetWorkers } from './sheet-pool.mjs';
 
-const USAGE = 'npm run edit-corpus -- <out.tsv> [--all | --sheets N] [--only text] [--no-full]';
+const USAGE = 'npm run edit-corpus -- <out.tsv> [--all | --sheets N] [--part I/N] [--only text] [--no-full]';
 const SAMPLE = 60;
 const COLUMNS = ['file', 'edit', 'target', 'result', 'checks', 'moved', 'way', 'resized', 'ports', 'edited', 'obstructed', 'relaxed', 'gain', 'warned', 'crossingsBefore', 'crossings', 'crossingsFull', 'bends', 'bendsFull', 'lengthRatio', 'areaRatio', 'proposals', 'ms', 'msFull', 'reason'];
 
 function parseArguments(argv) {
-  const options = { out: undefined, count: SAMPLE, only: undefined, full: true };
+  const options = { out: undefined, count: SAMPLE, only: undefined, full: true, part: [1, 1] };
   for (let i = 0; i < argv.length; i++) {
     const argument = argv[i];
     if (argument === '--all') options.count = Infinity;
     else if (argument === '--no-full') options.full = false;
     else if (argument === '--sheets' && Number.isInteger(Number(argv[i + 1])) && Number(argv[i + 1]) > 0) options.count = Number(argv[++i]);
+    else if (argument === '--part' && /^[1-9]\d*\/[1-9]\d*$/.test(argv[i + 1] ?? '')) options.part = argv[++i].split('/').map(Number);
     else if (argument === '--only' && argv[i + 1]) options.only = argv[++i];
     else if (argument.startsWith('-') || options.out !== undefined) throw new Error(`usage: ${USAGE}`);
     else options.out = argument;
@@ -49,6 +53,20 @@ const clock = (work) => {
   const start = performance.now(), value = work();
   return { value, ms: performance.now() - start };
 };
+
+/** The measuring entries of the incremental layout. They are in the build and not in the public library. */
+async function openInner() {
+  const at = (path) => import(pathToFileURL(join(ROOT, 'dist', 'auto', path)).href), [{ levelOne }, { linkContent, orderForSearch }] = await Promise.all([at('incremental/index.js'), at('order.js')]);
+  return { levelOne, linkContent, orderForSearch };
+}
+const inner = isSheetWorker ? await openInner() : undefined;
+
+/** The broken rules of one result (`editProblems`), in the form of the problems of `measureLayout`. */
+function brokenRules(api, doc, next, saved, ids, origin, search) {
+  const old = api.restoreAutoLayout(doc, saved), nextIds = api.linkIds(next), written = (d, names) => new Map(d.links.map((link, i) => [names[i], JSON.stringify(inner.linkContent(link))]));
+  const levelOne = (more, firm) => inner.levelOne(inner.orderForSearch(api.makeNetwork(next)), old, { now: written(next, nextIds), was: written(doc, ids) }, more, firm);
+  return editProblems(api, { doc, next, ids, nextIds, origin, report: search.incremental, old, drawing: search.recommended.drawing }, levelOne);
+}
 
 /** The rows of one sheet, one for each edit. */
 export function measureEdits(api, file, text, full = true) {
@@ -71,12 +89,13 @@ function measureEdit(api, file, doc, saved, ids, kind, full) {
   try {
     const { value: search, ms } = clock(() => api.autoLayout(next, { previous: saved, incremental: true }));
     const report = search.incremental, { metrics } = search.recommended, measured = measureLayout(api, next, search);
+    const problems = { ...measured.problems, ...brokenRules(api, doc, next, saved, ids, change.origin, search) }, names = Object.keys(problems);
     const cause = (name) => report.reroutedLinks.filter((link) => link.cause === name).length;
-    return [{ ...row, ...compared, result: `level ${report.level}`, checks: measured.cells.checks, moved: report.movedNodes.length, way: report.movedNodes.reduce((n, node) => Math.max(n, node.distance), 0),
+    return [{ ...row, ...compared, result: `level ${report.level}`, checks: names.join(',') || '-', moved: report.movedNodes.length, way: report.movedNodes.reduce((n, node) => Math.max(n, node.distance), 0),
       resized: report.resized.length, ports: report.movedPorts.length, edited: cause('edited'), obstructed: cause('obstructed'), relaxed: cause('relaxed'),
       gain: report.gain ? `${report.gain.crossings}+${report.gain.detours}` : '-', warned: report.warning ? 'yes' : '-',
       crossingsBefore: report.crossings.before, crossings: metrics.crossings, bends: metrics.bends, ms, proposals: report.work.proposals,
-      reason: Object.entries(measured.problems).map(([check, list]) => `${check}: ${list[0]}`).join('; ') || '-',
+      reason: Object.entries(problems).map(([check, list]) => `${check}: ${list[0]}`).join('; ') || '-',
       ...(ordinary ? { bendsFull: ordinary.value.metrics.bends, lengthRatio: metrics.length / ordinary.value.metrics.length, areaRatio: metrics.area / ordinary.value.metrics.area } : {}) }];
   } catch (error) {
     if (!(error instanceof Error && error.name === 'IncrementalLayoutError')) throw error;
@@ -105,8 +124,8 @@ function summary(rows) {
 }
 
 async function main(argv) {
-  const { out, count, only, full } = parseArguments(argv), start = performance.now();
-  const files = sampleOf(corpusSheets().filter((file) => only === undefined || file.includes(only)), count);
+  const { out, count, only, full, part: [part, parts] } = parseArguments(argv), start = performance.now();
+  const files = sampleOf(corpusSheets().filter((file) => only === undefined || file.includes(only)), count).filter((_, i) => i % parts === part - 1);
   if (files.length === 0) throw new Error('no sheet selected');
   const failed = (file, error) => ({ rows: [{ file, edit: 'all', target: '-', result: 'ERROR', reason: error }] });
   const results = await sheetPool(new URL(import.meta.url), files, {

@@ -6,7 +6,8 @@ import { createHash } from 'node:crypto';
 
 /** The kinds of edit, in report order. */
 export const EDITS = ['add-leaf-1', 'add-leaf-2', 'remove-leaf', 'remove-hub', 'add-link', 'remove-link',
-  'add-group', 'add-duo', 'regroup', 'rename-short', 'rename-long', 'reverse-link', 'remove-parallel', 'label-link', 'rename-group', 'rename-port'];
+  'add-group', 'add-duo', 'regroup', 'rename-short', 'rename-long', 'reverse-link', 'remove-parallel', 'label-link', 'rename-group', 'rename-port',
+  'replace-leaf', 'nest-group', 'swap-parallel'];
 
 /** A sequence of numbers from 0 to 1 that depends on `seed` only. */
 export function seeded(seed) {
@@ -29,20 +30,21 @@ function neighbours(doc) {
 }
 
 /** An end on `id` for a new link: a spare port when the node has one, a new port when its links use named ports, else no port. */
-function endOn(doc, id, name) {
-  const node = doc.nodes[id];
+function endOn(doc, id, name, frame = false) {
+  const node = frame ? doc.groups[id] : doc.nodes[id], key = frame ? 'group' : 'node';
+  node.ports ??= [];
   const counts = new Map(), used = new Set();
-  for (const link of doc.links) for (const end of [link.from, link.to]) if (end.node === id && end.port !== undefined) used.add(`${end.port}#${end.ordinal ?? 1}`);
+  for (const link of doc.links) for (const end of [link.from, link.to]) if (end[key] === id && end.port !== undefined) used.add(`${end.port}#${end.ordinal ?? 1}`);
   for (const port of node.ports) {
     const ordinal = (counts.get(port.name) ?? 0) + 1;
     counts.set(port.name, ordinal);
-    if (!used.has(`${port.name}#${ordinal}`)) return { node: id, port: port.name, ordinal };
+    if (!used.has(`${port.name}#${ordinal}`)) return { [key]: id, port: port.name, ordinal };
   }
-  if (node.ports.length === 0) return { node: id };
+  if (node.ports.length === 0) return { [key]: id };
   let port = name;
   while (counts.has(port)) port += 'x';
   node.ports.push({ name: port });
-  return { node: id, port, ordinal: 1 };
+  return { [key]: id, port, ordinal: 1 };
 }
 
 /** Remove the links that `gone` names by position, and every intent that names them. */
@@ -81,10 +83,16 @@ function dropNode(doc, id, ids) {
 
 /**
  * `doc` after one edit, with the name of the object that it changes, or `undefined` when the sheet has no place for that edit. `ids` are the
- * link ids of `doc` (`linkIds`). `doc` stays as it is.
+ * link ids of `doc` (`linkIds`). `doc` stays as it is. `origin` has the position in `source` of each link of the edited sheet, or -1 for a
+ * link that the edit adds.
  */
 export function edited(source, kind, seed, ids) {
-  const doc = structuredClone(source), random = seeded(`${seed}:${kind}`), near = neighbours(doc);
+  const copy = structuredClone(source), at = new Map(copy.links.map((link, i) => [link, i])), change = changed(copy, kind, seed, ids);
+  return change && { ...change, origin: change.doc.links.map((link) => at.get(link) ?? -1) };
+}
+
+function changed(doc, kind, seed, ids) {
+  const random = seeded(`${seed}:${kind}`), near = neighbours(doc);
   const nodes = [...near.keys()], linked = nodes.filter((id) => near.get(id).length > 0);
   if (kind === 'add-leaf-1' || kind === 'add-leaf-2') {
     if (linked.length < 2) return undefined;
@@ -162,21 +170,48 @@ export function edited(source, kind, seed, ids) {
     // An end inside a frame gives a link another meaning, so take a link between two nodes.
     const at = doc.links.flatMap((link, i) => (link.from.node !== undefined && link.to.node !== undefined && !doc.primaryPath?.includes(ids[i]) ? [i] : []));
     if (at.length === 0) return undefined;
-    const i = pick(random, at), { from, to } = doc.links[i];
-    doc.links[i] = { ...doc.links[i], from: to, to: from };
+    const i = pick(random, at), link = doc.links[i];
+    [link.from, link.to] = [link.to, link.from];
     return { doc, target: ids[i] };
   }
-  if (kind === 'remove-parallel') {
+  if (kind === 'remove-parallel' || kind === 'swap-parallel') {
     const sets = new Map();
     for (const [i, { from, to }] of doc.links.entries()) {
       const key = JSON.stringify([from.node ?? from.group, to.node ?? to.group].sort());
       sets.set(key, [...(sets.get(key) ?? []), i]);
     }
     const parallel = [...sets.values()].filter((set) => set.length > 1).flat();
-    if (parallel.length === 0) return undefined;
-    const i = pick(random, parallel);
+    // A new link changes the derived ids, and a primary path names its links by them.
+    if (parallel.length === 0 || (kind === 'swap-parallel' && doc.primaryPath)) return undefined;
+    const i = pick(random, parallel), { from, to } = doc.links[i];
     dropLinks(doc, new Set([i]), ids);
-    return { doc, target: ids[i] };
+    if (kind === 'remove-parallel') return { doc, target: ids[i] };
+    // The new link comes first in the file, so the derived ids of the others change.
+    doc.links.unshift({ from: endOn(doc, from.node ?? from.group, 'new1', from.node === undefined), to: endOn(doc, to.node ?? to.group, 'new1', to.node === undefined), meta: { circuit: 'new' } });
+    return { doc, target: `${ids[i]} for a new link` };
+  }
+  if (kind === 'replace-leaf') {
+    // One node goes and two others get a link.
+    const leaves = linked.filter((id) => near.get(id).length === Math.min(...linked.map((name) => near.get(name).length)));
+    if (nodes.length < 4 || leaves.length === 0) return undefined;
+    const id = pick(random, leaves), rest = nodes.filter((name) => name !== id), pairs = rest.flatMap((a, i) => rest.slice(i + 1).map((b) => [a, b]));
+    const free = pairs.filter(([a, b]) => !near.get(a).includes(b)), [a, b] = pick(random, free.length > 0 ? free : pairs);
+    dropNode(doc, id, ids);
+    doc.links.push({ from: endOn(doc, a, 'new1'), to: endOn(doc, b, 'new1') });
+    return { doc, target: `${id}, and ${a} to ${b}` };
+  }
+  if (kind === 'nest-group') {
+    // A new group in a new group round an old node, and the two in the old group of the node.
+    const held = new Set(Object.values(doc.duos ?? {}).flatMap((duo) => duo.nodes)), free = nodes.filter((id) => !held.has(id));
+    if (free.length === 0) return undefined;
+    const id = pick(random, free), taken = (name) => name in doc.nodes || name in doc.groups || name in (doc.duos ?? {}), { group } = doc.nodes[id];
+    let outer = 'newouter', inner = 'newinner';
+    while (taken(outer)) outer += 'x';
+    while (taken(inner)) inner += 'x';
+    doc.groups[outer] = { label: 'New site', ...(group ? { parent: group } : {}) };
+    doc.groups[inner] = { label: 'New room', parent: outer };
+    doc.nodes[id].group = inner;
+    return { doc, target: `${id} in ${inner} in ${outer}` };
   }
   if (kind === 'rename-group') {
     const groups = Object.keys(doc.groups).sort();
