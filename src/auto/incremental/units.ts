@@ -145,10 +145,10 @@ export function spotsFor(stage: Stage, unit: Unit, far: readonly Far[], unitSize
       if (column !== undefined) { ys.add(b.y - column - s.h / 2); ys.add(bottom(b) + column + s.h / 2); }
     }
     // A large frame gives many lines: keep the ones nearest to the far ends, and at level 2, where a frame can grow
-    // without end, as many nearest to the frame. Equal distances go by the coordinate.
+    // without end, also those nearest to the frame. Equal distances go by the coordinate.
     const nearest = (values: Set<number>, to: number, count: number) => [...values].sort((a, b) => Math.abs(a - to) - Math.abs(b - to) || a - b).slice(0, count);
     const home = frame ? center(frame) : start;
-    const near = (values: Set<number>, axis: 'x' | 'y') => stage.give ? new Set([...nearest(values, start[axis], 12), ...nearest(values, home[axis], 12)]) : nearest(values, start[axis], 70);
+    const near = (values: Set<number>, axis: 'x' | 'y') => stage.give ? new Set([...nearest(values, start[axis], 24), ...nearest(values, home[axis], 12)]) : nearest(values, start[axis], 70);
     for (const x of near(xs, 'x')) for (const y of near(ys, 'y')) {
       const key = x + ',' + y;
       if (tried.has(key)) continue;

@@ -38,7 +38,7 @@ export function taskOf(net: Network, old: Drawing, match: Match, kept: Kept, rel
   return { net, old, match, kept, units: roots.map(root => unitOf(net, root)), released, unit, outward, places: new Map() };
 }
 /** `moved`: the old nodes with another centre, and the sum of their ways in px. `pushed`: the effort of the moves (`effort`),
- * where the objects that look for a place count without their way: the quality of their place comes first. */
+ * where the objects of the edit count without their way: the quality of their place comes first. */
 export interface Drawn { drawing: Drawing; metrics: Metrics; moved: Motion; pushed: number; obstructed: number; detours: number; astray: number; untidy: number;
   links: Map<string, LinkCause>; ports: Map<string, PortCause> }
 
@@ -106,7 +106,7 @@ export function propose({ net, old, match, kept, units, released, unit, outward,
   }
   const missed = violation(stage);
   if (missed) return { errors: [missed] };
-  return connect(net, old, match, kept, units, centreTitles(old, stage), unit, wireWork, ports);
+  return connect(net, old, match, kept, units, released, centreTitles(old, stage), unit, wireWork, ports);
 }
 
 /** The title of a frame that grew goes back to the middle when it stood there before and nothing is in the way. */
@@ -155,7 +155,7 @@ function obstructed(w: Wire, stage: Stage, boxes: ReturnType<typeof newBoxes>, e
 }
 
 /** Draw the wires that have no route, finish the texts and the canvas, and check the whole drawing. */
-function connect(net: Network, old: Drawing, match: Match, kept: Kept, units: readonly Unit[], stage: Stage, unit: number, work: WireWork,
+function connect(net: Network, old: Drawing, match: Match, kept: Kept, units: readonly Unit[], released: ReadonlySet<string>, stage: Stage, unit: number, work: WireWork,
   ports: Map<string, PortCause>): Drawn | { errors: string[] } {
   const scene = { items: net.items.map(b => stage.bodies.get(b.id)!), pins: net.pins.map(p => stage.pins.get(p.id)!) };
   const ends = frameEnds(net.items), boxes = newBoxes(old, stage), links = new Map(kept.links), wires = new Map<string, Wire>();
@@ -219,7 +219,7 @@ function connect(net: Network, old: Drawing, match: Match, kept: Kept, units: re
   if (errors.length) return { errors };
   // One node is the jog that is never a detour (`excursionUnits` of the placement trial).
   const detours = finished.links.filter(w => links.has(w.id) && w.from !== w.to && routeLength(w) - reach(w) > unit).length;
-  const moved = motion({ bodies: stood }, { bodies: finished.items, pins: [] }), placed = new Set(units.flatMap(u => u.items.map(b => b.id)));
+  const moved = motion({ bodies: stood }, { bodies: finished.items, pins: [] }), placed = new Set(units.flatMap(u => released.has(u.root.id) ? [] : u.items.map(b => b.id)));
   return { drawing: finished, metrics, obstructed: count, detours, ...untidyPlaces(old, stage, units), links, ports, moved, pushed: effort({ nodes: moved.nodes, way: motion({ bodies: stood }, { bodies: finished.items.filter(b => !placed.has(b.id)), pins: [] }).way }) };
 }
 

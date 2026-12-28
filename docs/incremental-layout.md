@@ -56,10 +56,9 @@ stdout writes no saved layout, so set `--save-layout` to keep the chain of edits
   1. A box grows together with its linked ports. No node moves.
   2. The two ends of a link part until its label has room between them. The end that moves takes the
      objects behind it along, a frame with all that is in it.
-  3. One node near the edit takes another place.
-  4. The nodes beside a new or grown box shift aside.
-  5. The frames beside a frame that grows shift too. All in such a frame keeps its relative place.
-  Neighbours make room to their own side, so the order of a row stays, and the shortest moves win.
+  3. One node near the edit takes another place, or the nodes beside a new or grown box shift aside, or
+     the frames beside a frame that grows shift too. All in such a frame keeps its relative place. The
+     shortest moves win, and neighbours make room to their own side, so the order of a row stays.
 - One node near the edit can also move, or its ports take other sides, for a clear gain.
 
 <!-- CLEAR-GAIN-LIMIT -->
