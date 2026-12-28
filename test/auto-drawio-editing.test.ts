@@ -14,7 +14,7 @@ import type { Body, Drawing, Point, Rect, Terminal, Wire } from '../src/auto/typ
 import { boxBounds } from '../src/geometry/rotated-box.js';
 import { parse } from '../src/input.js';
 import { textLines } from '../src/auto/name-box.js';
-import { linkLabelPlace } from '../src/render/drawio-cells.js';
+import { leanRun, linkLabelPlace } from '../src/render/drawio-cells.js';
 import { edgeText } from '../src/render/port-text.js';
 import { hiddenLabelSheet } from './hidden-label-sheet.js';
 
@@ -342,6 +342,67 @@ describe('the corners of a link in draw.io', () => {
     expect(labelled(above, 0, 'c.w', 'a.s', S[1], S[0])).toEqual({ turns: true, y: -9.5, rest: [0, 0] });
   });
 
+  /** How far the upper end of a run stands to the right of the lower one in the file, by the arithmetic of draw.io. */
+  const leans = (all: Map<string, Cell>, run: number) => {
+    const { style, source, target, points, parent } = link(all, 'w'), n = (c: Cell, k: string) => Number(c.geometry.getAttribute(k) ?? 0);
+    const at = (id: string): { x: number; y: number } => { const c = all.get(id); if (!c) return p(0, 0); const up = at(c.parent); return p(up.x + n(c, 'x'), up.y + n(c, 'y')); };
+    const end = (id: string, k: string) => p(at(id).x + Number(style[k + 'X']) * n(all.get(id)!, 'width') + Number(style[k + 'Dx'] ?? 0), at(id).y + Number(style[k + 'Y']) * n(all.get(id)!, 'height'));
+    const line = [end(source, 'exit'), ...points.map(([x, y]) => p(at(parent).x + x, at(parent).y + y)), end(target, 'entry')], a = line[run]!, b = line[run + 1]!;
+    return a.y < b.y ? a.x - b.x : b.x - a.x;
+  };
+
+  it('lets a vertical run lean to the right under a turned label, so that no zoom turns the text over', () => {
+    // Up to 1e-5 px the drawing takes a run as vertical. `up3` of the review leans to the left by 1e-9 px.
+    for (const drift of [0, 1e-12, -1e-12, 1e-9, -1e-9, 9.999e-6, -9.999e-6]) for (const up of [true, false]) {
+      const low = p(100, 260), high = p(100 + drift, 160), [from, to] = up ? [low, high] : [high, low];
+      const w: Wire = { ...wire('w', up ? 'b.n' : 'a.s', up ? 'a.s' : 'b.n', from, to), label: text, labelSegment: 0, labelBox: { x: 85 + drift / 2, y: 200, w: 11, h: 20 } };
+      const d = site(w), pin = d.pins.find(q => q.id === 'a.s')!;
+      pin.x += drift;
+      const all = exported(d), chip = all.get('pg-linkLabel~w')!, { style } = link(all, 'w');
+      expect([chip.style.rotation, chip.style.labelAutoRotate]).toEqual(['-90', '1']);
+      expect(leans(all, 0)).toBeCloseTo(0.0001, 9);
+      // The pin stays on the connection point of its node.
+      const points = JSON.parse(all.get(up ? 'pg-node~b' : 'pg-node~a')!.style.points!) as number[][];
+      expect(points).toContainEqual([Number(style.exitX), Number(style.exitY), 0]);
+      expect(style.entryDx).toBeUndefined();
+    }
+  });
+
+  it('leans a run beside or between corners, and leaves every other line as it is', () => {
+    const line = [p(140, 130), p(260, 130), p(260, 290), p(140, 290)];
+    const at = (points: Point[], from: string, to: string, box: Rect, labelSegment?: number) =>
+      exported(site({ ...wire('w', from, to, ...points), label: text, labelBox: box, ...(labelSegment === undefined ? {} : { labelSegment }) }));
+    for (const [points, from, to] of [[line, 'a.e', 'b.e'], [[...line].reverse(), 'b.e', 'a.e']] as const) {
+      const all = at([...points], from, to, { x: 245, y: 200, w: 11, h: 20 }, 1);
+      expect(leans(all, 1)).toBeCloseTo(0.0001, 9);
+      expect([link(all, 'w').style.exitDx, link(all, 'w').style.entryDx]).toEqual([undefined, undefined]);
+    }
+    // The first and the last run move their end on the node, and not the corner.
+    expect(leanRun([p(0, 0), p(0, 50), p(40, 50)], 0)).toEqual({ exitDx: 0.0001, corners: [p(0, 50)] });
+    expect(leanRun([p(40, 50), p(0, 50), p(0, 0)], 1)).toEqual({ entryDx: 0.0001, corners: [p(0, 50)] });
+    // Level text beside the same vertical run.
+    const level = link(at(line, 'a.e', 'b.e', { x: 270, y: 204, w: 20, h: 11 }), 'w');
+    expect(level.style.exitDx).toBeUndefined();
+    expect(level.points.map(q => q[0])).toEqual([220, 220]);
+  });
+
+  it('leans an end of a square connector from the corner that draw.io rounds to a tenth of a px', () => {
+    const line = [p(10.04, 0), p(10.04, 50), p(80, 50), p(80, 90)];
+    expect(10.04 + leanRun(line, 0, 0).exitDx!).toBeCloseTo(10.0001, 9);
+    expect(10.04 + leanRun(line, 0, 0.02).exitDx!).toBeCloseTo(10.0801, 9);
+    expect(leanRun(line, 2, 0)).toMatchObject({ entryDx: expect.closeTo(-0.0001, 9) });
+    const middle = [p(0, 0), p(30, 0), p(30, 50), p(0, 50)];
+    expect(leanRun(middle, 1, 0)).toEqual({ corners: [p(30, 0), p(30, 50)] });
+  });
+
+  it('counts the way along a line as draw.io does: 6 decimals, then whole px', () => {
+    // The label is nearest to the first run at 69 px and to the second one at 70 px of a line of 240 px.
+    const line = [p(0, 0), p(114, 0), p(114, 126)], gap = { x: 0, y: 44.25 }, angle = (length: number) => linkLabelPlace(line, 2 * length / 240 - 1, gap, 0).run;
+    expect(angle(69.499999)).toBe(0);
+    expect(angle(69.4999998)).toBe(1);
+    expect(angle(69.5)).toBe(1);
+  });
+
   it('turns a label on a line straight down too, at the same place, and keeps the drawn angle for older versions', () => {
     expect(labelled(p(90.5, 210), 0, 'a.s', 'b.n', p(100, 160), p(100, 260))).toEqual({ turns: true, y: -9.5, rest: [0, 0] });
     const w: Wire = { ...wire('w', 'a.s', 'b.n', p(100, 160), p(100, 260)), label: text, labelBox: { x: 85, y: 200, w: 11, h: 20 }, labelSegment: 0 };
@@ -364,8 +425,8 @@ describe('the corners of a link in draw.io', () => {
 
   it('has no distance and no wrong turn from a run of no length or from noise', () => {
     const none = { x: 0, y: 0 };
-    expect(linkLabelPlace([p(0, 0), p(100, 0), p(100, 0), p(100, 50)], 0.2, { x: 0, y: -8 }, 0)).toEqual({ y: 8, rest: none, turns: true });
-    expect(linkLabelPlace([p(0, 0), p(100, 1e-12)], 0, { x: 0, y: -8 }, 0)).toEqual({ y: 8, rest: none, turns: true });
+    expect(linkLabelPlace([p(0, 0), p(100, 0), p(100, 0), p(100, 50)], 0.2, { x: 0, y: -8 }, 0)).toEqual({ y: 8, rest: none, run: 0, turns: true });
+    expect(linkLabelPlace([p(0, 0), p(100, 1e-12)], 0, { x: 0, y: -8 }, 0)).toEqual({ y: 8, rest: none, run: 0, turns: true });
     // A vertical line keeps its key when noise makes it lean.
     expect(linkLabelPlace([p(0, 100), p(0, 0)], 0, none, -90).turns).toBe(true);
     expect(linkLabelPlace([p(0, 100), p(-1e-9, 0)], 0, none, -90).turns).toBe(true);

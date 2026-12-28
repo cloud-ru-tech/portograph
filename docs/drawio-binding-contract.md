@@ -172,9 +172,10 @@ layout gave no place has `label=""`, and its text is in the `tooltip` of the lin
 The `mxGeometry` of a label has its place along the line in `x` (-1 to 1) and its distance from the line in `y`, in px at right angles
 to the run, positive on the left of the way from the source to the target. The `offset` holds only what these two cannot say, and minus
 half the size of a child. A label has `labelAutoRotate=1` when its text lies along its run in the drawing: each turned label, and level text
-on a level run. draw.io turns it with its link. Level text beside a vertical or slanted run has no such key and keeps its angle.
-Known difference: draw.io reads a label on a run straight down from the top to the bottom, and SVG and PNG read it from the bottom to the
-top. Its place is the same. `rotation` on a child is the angle of the drawing, for versions of draw.io that do not know the key.
+on a run that is level within 0.01 degree. draw.io turns it with its link. Level text beside a vertical or slanted run has no such key and
+keeps its angle. `rotation` on a child is the angle of the drawing, for versions of draw.io that do not know the key.
+draw.io can turn a text over on an exactly vertical run, by float noise at a zoom. So under a turned label the upper end of a vertical run
+stands 0.0001 px to the right of the lower one: `exitDx` or `entryDx` moves the end, or a waypoint moves. `exitX` and `entryX` do not change.
 
 The labels are plain text: the style has `html=0`, and a label of more than one line has its
 lines one newline (`&#10;`) apart. The export does not set `placeholders`, so draw.io
@@ -461,7 +462,9 @@ What is different:
   The importer reports a reconnection and requests `auto` for that original link.
 - A group title is the `label` of the group object. There is no `group-title` cell.
 - A link label is the `label` of the link object, or a separate `link-label` cell with `pg-of` for a
-  rotated label. It stands on its line, so `y` is 0, and `labelAutoRotate` follows section 3.1. The writer adds no generated `tooltip` to a link.
+  rotated label. It stands on its line, so `y` is 0, and `labelAutoRotate` and `exitDx` follow section 3.1. In a link with square corners, draw.io
+  places the corners itself: a turned label on a run straight down between two corners reads from the top to the bottom there, and from the
+  bottom to the top in SVG and PNG. The writer adds no generated `tooltip` to a link.
 - A link has sharp corners, as in its SVG. `edgeStyle` is `orthogonalEdgeStyle` for a line with square corners only, and
   `none` for a line with no corner or with a slanted run.
 - A group frame has its place in the SVG, also when that is not a whole pixel (section 1).

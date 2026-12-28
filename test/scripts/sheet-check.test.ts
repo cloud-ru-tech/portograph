@@ -657,20 +657,73 @@ describe('the lines and labels of a draw.io file', () => {
     const y = Number(chip.match(/ y="([^"]*)" width/)![1]), other = chip.replace(` y="${y}" width`, ` y="${-y}" width`);
     expect(Math.abs(y)).toBeGreaterThan(5);
     expect(drawioProblems(doc, xml.replace(chip, other), drawing)).toEqual([`the label of ${link} has another place in draw.io than in the drawing`]);
-    // The run goes straight down: draw.io reads the label half a turn from the drawing, and only the key can do that.
-    const angle = `the label of ${link} has another angle in draw.io than in the drawing`, fixed = `the label of ${link} does not turn with its link in draw.io`;
+    // The run goes straight down. It leans a little, so draw.io reads the label from the bottom to the top at each zoom.
+    const named = (what: string) => `the label of ${link} ${what}`, angle = named('has another angle in draw.io than in the drawing'), fixed = named('does not turn with its link in draw.io');
     const styled = (style: string) => {
       const wrong = chip.replace('rotation=-90;labelAutoRotate=1;', style);
       expect(wrong).not.toBe(chip);
-      return drawioProblems(doc, xml.replace(chip, wrong), drawing);
+      return drawioProblems(doc, xml.replace(chip, wrong), drawing).sort();
     };
     expect(styled('rotation=-90;')).toEqual([fixed]);
-    expect(styled('rotation=90;').sort()).toEqual([fixed, angle].sort());
-    expect(styled('rotation=-80;').sort()).toEqual([fixed, angle].sort());
-    // On a run straight up the half turn is wrong: the same file, checked against the drawing with its line reversed.
-    const up = structuredClone(drawing), wire = up.links[0]!;
-    [wire.from, wire.to] = [wire.to, wire.from]; wire.points.reverse(); wire.labelSegment = wire.points.length - 2 - wire.labelSegment!;
-    expect(drawioProblems(doc, xml, up)).toContain(angle);
+    expect(styled('rotation=-90;labelAutoRotate=0;')).toEqual([fixed]);
+    expect(styled('rotation=90;')).toEqual([fixed, angle].sort());
+    expect(styled('rotation=45;labelAutoRotate=1;')).toEqual([angle]);
+    expect(styled('rotation=-90.009;labelAutoRotate=1;')).toEqual([]);
+    expect(styled('rotation=-90.011;labelAutoRotate=1;')).toEqual([angle]);
+    // The same place, with the distance in the offset.
+    const half = Number(chip.match(/<mxPoint x="([^"]*)"/)![1]);
+    const still = chip.replace(` y="${y}" width`, ' y="0" width').replace(`<mxPoint x="${half}"`, `<mxPoint x="${half + y}"`);
+    expect(drawioProblems(doc, xml.replace(chip, still), drawing)).toEqual([named('has its distance from the line in the offset, which does not turn')]);
+    // Exactly vertical, and leaning to the other side.
+    const points = [...xml.matchAll(/<mxPoint x="([^"]*)" y="[^"]*"\/>/g)].map(m => m[1]!), lean = points.find(x => Math.abs(Number(x) - Math.round(Number(x)) - 0.0001) < 1e-6)!;
+    expect(lean).toBeDefined();
+    const at = (x: number) => drawioProblems(doc, xml.replace(`<mxPoint x="${lean}"`, `<mxPoint x="${x}"`), drawing);
+    expect(at(Math.round(Number(lean)))).toEqual([angle]);
+    expect(at(Math.round(Number(lean)) + 1e-7)).toEqual([named('can turn over at a zoom of draw.io: its run is exactly vertical')]);
+    expect(at(Math.round(Number(lean)) - 0.0001)).toEqual([angle]);
+  });
+
+  it('asks for the key on level text beside a level run, and refuses it beside another run', async () => {
+    const { parse } = await import('../../src/input.js');
+    const { autoLayout, renderAutoDrawio } = await import('../../src/auto/index.js');
+    const doc = parse('nodes: {a: {}, b: {}}\nlinks: [[a,b,{label: Loop}]]'), level = autoLayout(doc, { fast: true }).recommended.drawing;
+    /** The drawing with its end `b` lower, so that the line slants by `degrees` under its level text. */
+    const slanted = (degrees: number) => {
+      const d = structuredClone(level), [a, b] = d.links[0]!.points as [{ x: number; y: number }, { x: number; y: number }], down = (b.x - a.x) * Math.tan(degrees * Math.PI / 180);
+      const item = d.items.find(i => i.id === 'b')!;
+      for (const thing of [b, item, item.titleBox, d.pins.find(pin => pin.owner === 'b')!]) thing.y += down;
+      d.links[0]!.labelBox!.y += down / 2;
+      return d;
+    };
+    const problems = (d: typeof level, change: (xml: string) => string) => drawioProblems(doc, change(renderAutoDrawio(d)), d);
+    const key = 'labelAutoRotate=1;', on = (xml: string) => xml.replace(/(<object id="pg-link~a-&gt;b"[^]*? style=")/, `$1${key}`), off = (xml: string) => xml.replace(key, '');
+    expect(level.links[0]!.points[0]!.y).toBe(level.links[0]!.points[1]!.y);
+    for (const degrees of [0, 0.005, -0.009]) {
+      expect(problems(slanted(degrees), xml => xml), `${degrees}`).toEqual([]);
+      expect(problems(slanted(degrees), off), `${degrees}`).toEqual([`the label of ${link} does not turn with its link in draw.io`]);
+    }
+    for (const degrees of [0.011, -0.011]) {
+      expect(problems(slanted(degrees), xml => xml), `${degrees}`).toEqual([]);
+      expect(problems(slanted(degrees), on), `${degrees}`).toEqual([`the label of ${link} has another angle in draw.io than in the drawing`]);
+    }
+  });
+
+  it('takes the run nearest to the label on whole px, as draw.io does', async () => {
+    const { parse } = await import('../../src/input.js');
+    const { autoLayout, renderAutoDrawio } = await import('../../src/auto/index.js');
+    const doc = parse('nodes: {a: {}, b: {}}\nlinks: [[a,b,{label: Loop}]]'), d = autoLayout(doc, { fast: true }).recommended.drawing;
+    const b = d.items.find(i => i.id === 'b')!, pin = d.pins.find(i => i.owner === 'b')!, wire = d.links[0]!, [start, end] = wire.points as [{ x: number; y: number }, { x: number; y: number }];
+    for (const thing of [b, b.titleBox, pin, end]) { thing.x += 80; thing.y += 80; }
+    d.canvas.w += 80; d.canvas.h += 80;
+    // 240 px of line, with corners at 90 and 170 px. The level run is 20.25 px above the label, and the vertical one 20.5 or 20 px beside it.
+    wire.points.splice(1, 0, { x: start.x + 90, y: start.y }, { x: start.x + 90, y: start.y + 80 });
+    const own = (along: number) => {
+      wire.labelBox = { ...wire.labelBox!, x: start.x + along - wire.labelBox!.w / 2, y: start.y + 20.25 - wire.labelBox!.h / 2 };
+      const xml = renderAutoDrawio(d);
+      return { key: xml.includes('labelAutoRotate=1'), problems: drawioProblems(doc, xml, d), forced: drawioProblems(doc, xml.replace(/(<object id="pg-link~a-&gt;b"[^]*? style=")/, '$1labelAutoRotate=1;'), d) };
+    };
+    expect(own(69.499999)).toEqual({ key: true, problems: [], forced: [] });
+    expect(own(69.4999998)).toEqual({ key: false, problems: [], forced: [`the label of ${link} has another angle in draw.io than in the drawing`] });
   });
 
   it('follows a line in the order of travel, and lets a straight run have more points', async () => {

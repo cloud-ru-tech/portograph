@@ -99,43 +99,65 @@ export function connectionPoints(ends: Iterable<readonly [owner: string, at: Pla
 export const endMark = (dot: number | undefined, side: 'start' | 'end') => dot === undefined ? { [`${side}Arrow`]: 'none' }
   : { [`${side}Arrow`]: 'oval', [`${side}Fill`]: 1, [`${side}Size`]: dot };
 
-/** The pin of a link end at a place on the cell that it attaches to. */
-export const pinned = (prefix: 'exit' | 'entry', [x, y]: Place) => ({ [`${prefix}X`]: x, [`${prefix}Y`]: y, [`${prefix}Perimeter`]: 0 });
+/** The pin of a link end at a place on the cell that it attaches to, and the distance in px of the end from it (`leanRun`). */
+export const pinned = (prefix: 'exit' | 'entry', [x, y]: Place, dx?: number) =>
+  ({ [`${prefix}X`]: x, [`${prefix}Y`]: y, ...(dx === undefined ? {} : { [`${prefix}Dx`]: dx }), [`${prefix}Perimeter`]: 0 });
 
 /** The point of a pin on the box of its cell. The draw.io line starts or ends there. */
 export const pinPoint = (box: Rect, [x, y]: Place): Point => ({ x: box.x + x * box.w, y: box.y + y * box.h });
 
 /** The largest difference in degrees between the direction of a drawn label and that of draw.io that no eye sees. */
 const SAME_ANGLE = 0.01;
+/** draw.io rounds a length along a link to 6 decimals (`mxUtils.unscale`), then to whole px (`mxGraphView.getPoint`). */
+const wholePx = (length: number) => Math.round(Math.round(length * 1e6) / 1e6);
 /**
  * A link label as draw.io 33 places it. `line` is the line that the file gives, from pin to pin, `x` the place of the label on it
  * (-1 to 1), `gap` the way from that place to the middle of the label, and `angle` the drawn angle.
  * `y` is the part of the gap at right angles to the run, positive on the left of the way of travel: it turns with the link.
- * `rest` is the part that `y` cannot hold. `turns` says that draw.io lays the text along the same line as the drawing, so the label takes
- * `labelAutoRotate`. The two angles are equal, or half a turn apart on a run straight down: draw.io reads that from the top to the
- * bottom, and the drawing from the bottom to the top. The box of the label covers the same area in both.
+ * `rest` is the part that `y` cannot hold. `run` is the run whose angle the label takes. `turns` says that draw.io lays the text along
+ * the same line as the drawing, so the label takes `labelAutoRotate`. On a vertical run, `leanRun` also gives it the same way of reading.
  */
-export function linkLabelPlace(line: readonly Point[], x: number, gap: Point, angle: number): { y: number; rest: Point; turns: boolean } {
+export function linkLabelPlace(line: readonly Point[], x: number, gap: Point, angle: number): { y: number; rest: Point; run: number; turns: boolean } {
   const runs = line.slice(1).map((b, i) => { const a = line[i]!, dx = b.x - a.x, dy = b.y - a.y; return { a, dx, dy, length: Math.hypot(dx, dy) }; });
   const starts = [0];
   for (const { length } of runs) starts.push(starts.at(-1)! + length);
-  // `mxGraphView.getPoint`: whole px along the line, and the later run at a corner.
-  const along = Math.round((x / 2 + 0.5) * starts.at(-1)!);
+  // `mxGraphView.getPoint`: the later run at a corner.
+  const along = wholePx((x / 2 + 0.5) * starts.at(-1)!);
   let k = 0;
-  while (k < runs.length - 1 && along >= Math.round(starts[k + 1]!)) k++;
-  const run = runs[k]!, ux = run.length && run.dx / run.length, uy = run.length && run.dy / run.length;
+  while (k < runs.length - 1 && along >= wholePx(starts[k + 1]!)) k++;
+  const on = runs[k]!, ux = on.length && on.dx / on.length, uy = on.length && on.dy / on.length;
   const whole = (v: number) => Math.abs(v) < 1e-6 ? 0 : v;
   const y = whole(gap.x * uy - gap.y * ux), rest = { x: whole(gap.x - y * uy), y: whole(gap.y + y * ux) };
-  // `Graph.getLabelAutoRotation`: the first of the runs nearest to the middle of the label, and no text upside down.
-  const c = { x: run.a.x + (along - starts[k]!) * ux + gap.x, y: run.a.y + (along - starts[k]!) * uy + gap.y };
-  let nearest = Infinity, turned = 0;
-  for (const { a, dx, dy, length } of runs) {
+  // `Graph.getLabelAutoRotation`: the first of the runs nearest to the middle of the label.
+  const c = { x: on.a.x + (along - starts[k]!) * ux + gap.x, y: on.a.y + (along - starts[k]!) * uy + gap.y };
+  let nearest = Infinity, run = 0;
+  for (const [i, { a, dx, dy, length }] of runs.entries()) {
     const t = length ? Math.max(0, Math.min(1, ((c.x - a.x) * dx + (c.y - a.y) * dy) / (length * length))) : 0;
     const far = (c.x - a.x - t * dx) ** 2 + (c.y - a.y - t * dy) ** 2;
-    if (far < nearest) { nearest = far; turned = Math.atan2(dy, dx) * 180 / Math.PI; }
+    if (far < nearest) { nearest = far; run = i; }
   }
-  turned = (turned + 360) % 360;
-  if (turned > 90 && turned < 270) turned -= 180;
-  const apart = Math.abs(turned - angle) % 180;
-  return { y, rest, turns: Math.min(apart, 180 - apart) < SAME_ANGLE };
+  const apart = Math.abs(Math.atan2(runs[run]!.dy, runs[run]!.dx) * 180 / Math.PI - angle) % 180;
+  return { y, rest, run, turns: Math.min(apart, 180 - apart) <= SAME_ANGLE };
+}
+
+/** How far in px the upper end of a vertical run with a turned label stands to the right of the lower one. No eye sees it, and it is far
+ * more than the float noise of draw.io at each zoom. */
+const LEAN = 0.0001;
+/**
+ * The change that keeps the text on a vertical run reading from the bottom to the top. draw.io turns a text over at exactly 90 and 270
+ * degrees, and the float noise of a zoom puts a vertical run on one side or the other. A run that leans to the right has one side.
+ * `exitDx` and `entryDx` move an end in px and leave its pin on its connection point. A run between two corners moves its first corner.
+ * `square` is the x of the line's origin on the sheet for a link that `orthogonalEdgeStyle` routes. There draw.io puts the corners
+ * itself and lines them up with the pins, so only an end can lean. A run between two corners is exactly vertical there: it does not turn
+ * over at a zoom, and on the way down draw.io reads it from the top to the bottom.
+ */
+export function leanRun(line: readonly Point[], run: number, square?: number): { exitDx?: number; entryDx?: number; corners: readonly Point[] } {
+  const corners = line.slice(1, -1), a = line[run]!, b = line[run + 1]!;
+  if (Math.abs(b.x - a.x) > LEAN || a.y === b.y) return { corners };
+  const side = a.y < b.y ? LEAN : -LEAN;
+  // `SegmentConnector`, the router of `orthogonalEdgeStyle`, rounds its corners to a tenth of a px on the sheet.
+  const corner = (own: number, other: number) => square === undefined ? other : Math.round(10 * (own + square)) / 10 - square;
+  if (run === 0) return { corners, exitDx: corner(a.x, b.x) + side - a.x };
+  if (run === line.length - 2) return { corners, entryDx: corner(b.x, a.x) - side - b.x };
+  return { corners: square !== undefined ? corners : corners.map((p, i) => i === run - 1 ? { ...p, x: b.x + side } : p) };
 }

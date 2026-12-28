@@ -79,7 +79,7 @@ The legend does not change when you hide or restyle a kind.
 ## Change text, icons and colours
 
 - **Text.** Double-click a name, a description, a group title, the title of a pair, a link label or the sheet title. A node does not grow with its text. Drag its handle.
-- **A link label.** It turns with its link and keeps its distance from the line. On a line drawn straight down it reads from top to bottom in draw.io, and from bottom to top in SVG and PNG. Level text beside a vertical or slanted line keeps its angle: select its link, and set **Rotate with edge** in the **Text** panel.
+- **A link label.** It turns with its link and keeps its distance from the line. Level text beside a vertical or slanted line keeps its angle: select its link, and set **Rotate with edge** in the **Text** panel.
 - **A turned link label.** Its background does not grow with a longer text.
 - **An icon.** Click it two times, with a short pause: the first click selects the node, the second one selects the icon. Then change **Fill** in the **Style** panel. Icons and legend symbols are vector shapes, so the colour works and they stay sharp at each zoom.
 - **Light and dark.** Each colour has one value for light and one for dark. **Fill** shows both.

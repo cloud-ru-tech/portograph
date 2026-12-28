@@ -97,8 +97,11 @@ describe('the links of a hand layout in draw.io', () => {
     const vertical = (from: string, to: string, sides: string) => sheet('', parseInput(`portograph: 3\ngroups: {g: {}}\nnodes: {a: {group: g}, b: {group: g}}\nlinks: [{from: ${from}, to: ${to}, id: w, label: 10G}]\n`),
       `layout: 1\nnodes:\n  a: 1 1\n  b: 3 1\nlinks:\n  w: ${sides} direct\n`);
     for (const link of [await vertical('b', 'a', 'N S'), await vertical('a', 'b', 'S N')]) {
-      const { style } = link.cell('pg:label:w');
+      const { style } = link.cell('pg:label:w'), ends = link.cell('w').style;
       expect([style.rotation, style.labelAutoRotate]).toEqual(['-90', '1']);
+      // The upper end stands to the right of the lower one, so no zoom turns the text over. The pins do not move.
+      expect(Number(ends.exitDx)).toBeCloseTo(ends.exitY === '1' ? 0.0001 : -0.0001, 9);
+      expect([ends.exitX, ends.entryX, ends.entryDx]).toEqual(['0.5', '0.5', undefined]);
     }
   });
 });

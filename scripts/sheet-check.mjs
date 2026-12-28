@@ -795,33 +795,36 @@ function alongLine(line, at) {
   return { x: line[i].x + t * (line[i + 1].x - line[i].x), y: line[i].y + t * (line[i + 1].y - line[i].y) };
 }
 
-/** The run on which draw.io measures the `y` of a label at `at`, as a direction: it counts whole px, and takes the later run at a corner. */
-function labelRun(line, at) {
+/** The largest difference in degrees between the angle of a label in draw.io and in the drawing. */
+const SAME_TURN = 0.01;
+/** The distance in px from an exactly vertical run at which the float noise of a zoom can no longer turn the text over. */
+const STEADY = 1e-6;
+/** draw.io rounds a length along a link to 6 decimals, then to whole px. */
+const editorPx = (length) => Math.round(Math.round(length * 1e6) / 1e6);
+/** Where draw.io puts a label at `at` on a line: on whole px, and on the later run at a corner. `run` is the direction of that run. */
+function editorPlace(line, at) {
   let end = 0;
-  const ends = line.slice(1).map((b, i) => end += Math.hypot(b.x - line[i].x, b.y - line[i].y)), px = Math.round((at + 1) / 2 * end);
-  const i = Math.max(0, ends.slice(0, -1).findLastIndex((length) => px >= Math.round(length)) + 1);
-  const dx = line[i + 1].x - line[i].x, dy = line[i + 1].y - line[i].y, length = Math.hypot(dx, dy) || 1;
-  return { x: dx / length, y: dy / length };
+  const ends = line.slice(1).map((b, i) => end += Math.hypot(b.x - line[i].x, b.y - line[i].y)), px = editorPx((at + 1) / 2 * end);
+  const i = ends.slice(0, -1).findLastIndex((length) => px >= editorPx(length)) + 1, left = px - (ends[i - 1] ?? 0);
+  const dx = line[i + 1].x - line[i].x, dy = line[i + 1].y - line[i].y, length = Math.hypot(dx, dy) || 1, run = { x: dx / length, y: dy / length };
+  return { x: line[i].x + left * run.x, y: line[i].y + left * run.y, run };
 }
 
 /** The angle that `labelAutoRotate` of draw.io gives a label with its middle at `c`: that of the nearest run, the first of equals, with
- * half a turn less from more than 90 to less than 270 degrees. */
+ * half a turn less from more than 90 to less than 270 degrees. `steady` is false on a run so upright that a zoom can turn the text over. */
 function autoAngle(line, c) {
-  let near = Infinity, angle = 0;
+  let near = Infinity, angle = 0, steady = true;
   for (let i = 1; i < line.length; i++) {
     const a = line[i - 1], dx = line[i].x - a.x, dy = line[i].y - a.y;
     const t = Math.max(0, Math.min(1, ((c.x - a.x) * dx + (c.y - a.y) * dy) / (dx * dx + dy * dy || 1)));
     const far = Math.hypot(c.x - a.x - t * dx, c.y - a.y - t * dy);
-    if (far < near) { near = far; angle = Math.atan2(dy, dx) * 180 / Math.PI; }
+    if (far < near) { near = far; angle = Math.atan2(dy, dx) * 180 / Math.PI; steady = dy === 0 || Math.abs(dx) > STEADY; }
   }
   if (angle < 0) angle += 360;
-  return angle > 90 && angle < 270 ? angle - 180 : angle;
+  return { angle: angle > 90 && angle < 270 ? angle - 180 : angle, steady };
 }
-/** Whether the run of a turned link label goes straight down. */
-function goesDown(wire) {
-  const a = wire.points[wire.labelSegment], b = wire.points[wire.labelSegment + 1];
-  return a !== undefined && b !== undefined && Math.abs(b.x - a.x) < 1e-5 && b.y > a.y;
-}
+/** Whether two texts have the same angle. Half a turn is another angle. */
+const sameTurn = (a, b) => Math.abs(((a - b) % 360 + 540) % 360 - 180) <= SAME_TURN;
 /** The drawn angle of a link label: that of its run, read from the left to the right, and from the bottom to the top on a vertical run. */
 function drawnAngle(wire) {
   const a = wire.points[wire.labelSegment], b = wire.points[wire.labelSegment + 1];
@@ -877,7 +880,7 @@ function placedLinkProblems(cells, links, labels, drawing, drawingIds, contractI
     const place = (point) => ({ x: origin.x + measure(point, 'x'), y: origin.y + measure(point, 'y') });
     const end = (which, prefix) => {
       const cell = cells.get(edge.inner.getAttribute(which) ?? ''), x = Number.parseFloat(style.get(`${prefix}X`)), y = Number.parseFloat(style.get(`${prefix}Y`));
-      if (cell !== undefined && order.has(cell.id) && finite(x) && finite(y)) { const r = box(cell.id); return { x: r.x + x * r.w, y: r.y + y * r.h }; }
+      if (cell !== undefined && order.has(cell.id) && finite(x) && finite(y)) { const r = box(cell.id), px = (key) => Number.parseFloat(style.get(prefix + key)) || 0; return { x: r.x + x * r.w + px('Dx'), y: r.y + y * r.h + px('Dy') }; }
       return free(which) && place(free(which));
     };
     const line = [end('source', 'exit'), ...[...(child(geometry, 'Array')?.childNodes ?? [])].filter((node) => node.localName === 'mxPoint').map(place), end('target', 'entry')];
@@ -927,17 +930,21 @@ function placedLinkProblems(cells, links, labels, drawing, drawingIds, contractI
       found.add(`the label of ${what} is not its text on its own edge and relative`);
       continue;
     }
-    if (drawnAngle(wire) !== 0 && styleOf(holder).get('labelAutoRotate') !== '1') found.add(`the label of ${what} does not turn with its link in draw.io`);
     // A positive `y` is on the left of the way of travel.
-    const offset = offsetOf(geometry), at = measure(geometry, 'x'), gap = measure(geometry, 'y'), on = alongLine(line, at), run = labelRun(line, at);
+    const offset = offsetOf(geometry), at = measure(geometry, 'x'), gap = measure(geometry, 'y'), on = alongLine(line, at), shown = editorPlace(line, at), { run } = shown;
     const from = { x: on.x + gap * run.y, y: on.y - gap * run.x };
     const w = chip ? measure(geometry, 'width') : wire.labelBox.w, h = chip ? measure(geometry, 'height') : wire.labelBox.h;
     const c = { x: from.x + offset.x + (chip ? w / 2 : 0), y: from.y + offset.y + (chip ? h / 2 : 0) }, want = centre(wire.labelBox);
     if (!(Math.hypot(c.x + drawing.canvas.x - want.x, c.y + drawing.canvas.y - want.y) <= SAME)) found.add(`the label of ${what} has another place in draw.io than in the drawing`);
-    const style = styleOf(holder), turn = style.get('labelAutoRotate') === '1' ? autoAngle(line, c) : chip ? Number(style.get('rotation') ?? 0) : 0;
-    // draw.io reads a label on a run straight down from the top to the bottom, half a turn from the drawing.
-    const apart = Math.abs(((turn - drawnAngle(wire)) % 360 + 540) % 360 - 180);
-    if (!(apart <= SAME || (style.get('labelAutoRotate') === '1' && goesDown(wire) && 180 - apart <= SAME))) found.add(`the label of ${what} has another angle in draw.io than in the drawing`);
+    // The offset does not turn, so it holds no distance from the line.
+    const rest = { x: offset.x + (chip ? w / 2 : 0), y: offset.y + (chip ? h / 2 : 0) };
+    if (!(Math.abs(rest.x * run.y - rest.y * run.x) <= SAME)) found.add(`the label of ${what} has its distance from the line in the offset, which does not turn`);
+    // The key belongs to each label that it leaves at its drawn angle, and to each turned one.
+    const style = styleOf(holder), keyed = style.get('labelAutoRotate') === '1', meant = drawnAngle(wire), fixed = chip ? Number(style.get('rotation') ?? 0) : 0;
+    const auto = autoAngle(line, { x: shown.x + gap * run.y + rest.x, y: shown.y - gap * run.x + rest.y }), turn = keyed ? auto.angle : fixed;
+    if (!keyed && (meant !== 0 || sameTurn(auto.angle, 0))) found.add(`the label of ${what} does not turn with its link in draw.io`);
+    if (!sameTurn(fixed, meant) || (keyed && !sameTurn(auto.angle, meant))) found.add(`the label of ${what} has another angle in draw.io than in the drawing`);
+    else if (keyed && !auto.steady) found.add(`the label of ${what} can turn over at a zoom of draw.io: its run is exactly vertical`);
     for (const body of later(holder)) if (turnedOverlap(c, w, h, turn, box(body.id))) found.add(`${name(body)} paints over the label of ${what} in draw.io`);
   }
 }
