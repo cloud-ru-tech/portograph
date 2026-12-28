@@ -1,5 +1,5 @@
 // What an incremental layout may move, and what its report calls an edit, comes from the difference of the two topologies.
-// Each test failed before its correction in the second review.
+// From the second review: 17 of the 21 tests failed before the corrections, and the others guard what worked.
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { autoLayout, linkIds, parseTopology, placementReport, restoreFinalLayout, saveAutoLayout, stringifyInput, type IncrementalReport } from '../src/index.js';
