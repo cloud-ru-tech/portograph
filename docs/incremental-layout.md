@@ -29,8 +29,10 @@ stdout writes no saved layout, so set `--save-layout` to keep the chain of edits
 
 ## What stays
 
-- A node that was in the previous drawing keeps its centre.
-- A group frame keeps its place. After a removal the gap stays, and no frame shrinks. The title of a
+- A node that was in the previous drawing keeps its place. Only a node that grows for its own longer name can
+  get another centre.
+- A group frame keeps its place. After a removal the gap stays, and no frame shrinks. A removal alone moves
+  no node, frame or port, and no box grows for it, while a valid drawing of that kind exists. The title of a
   frame that grew goes back to the middle when it stood there before and the place is free.
 - A port with a link keeps its side and place.
 - A link that the edit does not touch keeps its route. It keeps its colour when the colour rule
@@ -46,8 +48,10 @@ stdout writes no saved layout, so set `--save-layout` to keep the chain of edits
 - A frame grows when this moves no sibling.
 - A port that gets its first link can change its side or place. The node box can grow for it. The
   centre of the node and the ports with links stay.
-- A node grows about its centre when its new name, or a longer name of one of its ports, no longer fits.
-- A frame grows when its longer title has no free place.
+- A node grows when its new name, or a longer name of one of its ports, no longer fits. A frame grows when its
+  longer title has no free place. Both follow one rule: the box grows on the sides without linked ports, the
+  same on both sides when it can, so that the centre stays. A linked port moves with its side, or a neighbour
+  moves, only when there is no valid drawing without that.
 - A changed class or colour changes that object only. So does a changed label when it has room.
 - A link gets a new route when it is new, when it changed, or when a new or changed object stands on
   its old route.
@@ -72,8 +76,11 @@ A move is a clear gain in two cases only:
 In both cases the drawing has no more bends, no more links that go round a node, and no more objects out of
 their row and column than the one with every node in place.
 
-Only crossings and detours of the links that the edit adds or changes count. So a drawing that was hard to
-read before the edit stays as it was. Only a node that the edit touches or a neighbour in the same
+Only crossings and detours of the links of the edit count: a new or changed link, or a link of a new or
+changed node or group. A link that only needs a new route, for example after its mesh bus lost a member, is not
+a link of the edit. So a removal never gives a gain, and a drawing that was hard to read before the edit stays
+as it was. The result keeps each preferred [placement relation](design/relative-placement.md) that the drawing with
+every node in place keeps. Only a node that the edit touches or a neighbour in the same
 group can move. The field `gain` of the report has the numbers.
 
 ## Levels
@@ -83,7 +90,7 @@ The report gives the level of the result.
 | Level | Meaning |
 |---|---|
 | `0` | Each box, port and route stays. Only texts can differ. The same topology gives the same saved layout, byte for byte. |
-| `1` | Each node of the previous drawing stays in place. |
+| `1` | Each node of the previous drawing stays in place. A node with a longer name can grow there. |
 | `2` | Objects near the edit moved, or only their linked ports, because no drawing at level 1 was valid or for a clear gain. |
 | `full` | No incremental drawing was valid, and `--allow-full` made an ordinary layout. |
 
@@ -101,7 +108,9 @@ The layout reuses the old geometry of an object only when it can tell that it is
   only when the owner has as many ports of that name as before.
 - A link is the same when its `id`, both ends and direction are the same. Parallel links without an
   `id` are told apart by their class, label and metadata. When nothing tells them apart, they count
-  only when there are as many as before. Give such links an `id`.
+  only when there are as many as before. Give such links an `id`. A new parallel link that comes first in the
+  file takes the derived id `a~b`: the report then calls that id new, and the old link keeps its route under
+  its next number.
 - A renamed node is one removed node and one added node.
 
 The report lists each name that it did not reuse in `unreliable`.
@@ -147,8 +156,8 @@ in `source` and these fields:
 | Field | Content |
 |---|---|
 | `level` | `0`, `1`, `2` or `"full"`. |
-| `added`, `removed` | The ids of `nodes`, `groups`, `ports` and `links`. |
-| `movedNodes` | `id`, the old centre `from`, the new centre `to` and `distance` in px. |
+| `added`, `removed` | The ids of `nodes`, `groups`, `ports` and `links`: in the edited topology for `added`, in the previous one for `removed`. |
+| `movedNodes` | `id`, the old centre `from`, the new centre `to` and `distance` in px. A node that grew on one side is here too. |
 | `resized` | `id`, `kind` and the sizes `from` and `to`. A moved group or bus is here too. |
 | `movedPorts` | `id`, `from` and `to` with `side`, `x` and `y`, and `cause`: `spare` for the first link of an idle port, `edited`, `grown` for an idle port on a box that grew, `yielded` for an idle port that gave its place to a linked one, or `relaxed` for a linked port at level 2. A port that only went with its node is not here. |
 | `reroutedLinks` | `id` and `cause`: `new`, `edited`, `obstructed` or `relaxed` for a link of a moved object. New links are in this list. A link in a mesh bus is here when a tap of its two nodes changed. |

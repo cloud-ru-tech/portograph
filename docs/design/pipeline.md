@@ -1224,15 +1224,17 @@ A mismatch raises `GROUP_PORT_DRAWING_MISMATCH`. Save and replay check the full 
 With `incremental` (`--incremental`), the previous drawing is the base of the new one (`src/auto/incremental/`).
 Stages 1 and 5 run as usual; the search of stages 2 to 4 and the revisions and ranking of stages 6 and 7 do not.
 An input with the topology of the previous layout is a replay of that file. Otherwise the layout matches the old
-objects to the new ones by identity, keeps the matched boxes, ports and wires in their old coordinates, places each
+objects to the new ones by identity (`match.ts`, which also gives the difference of the two topologies to the report
+and to the gain), keeps the matched boxes, ports and wires in their old coordinates, places each
 new object in free space and routes the new and the obstructed links with the old wires as they are. The open
-choices (place, port variant, seat) form a descent: change one, draw the whole sheet, check it (stage 5) and keep the
-better drawing. The number of complete drawings has a fixed bound (R4). Level 1 keeps each old node. When it has no
+choices (growth of a box, place, port variant, seat) form a descent: change one, draw the whole sheet, check it (stage 5) and keep the
+better drawing. The number of complete drawings has a fixed bound (R4). Level 1 keeps each old node. A box grows
+on the sides without linked ports (`growths`). When level 1 has no
 valid drawing, level 2 relaxes the neighbourhood of the edit in three steps (`repairs`): boxes grow with their linked
 ports; the ends of a link part for its label (`gap.ts`); one node takes another place, or the nodes beside shift, or the
 frames beside shift as blocks. Among the drawings of a step the one with the least motion wins (`effort`). A wire between two ends that shifted together goes with them. A level 2
 drawing replaces a valid level 1 drawing only for a clear gain (`gain.ts`), which counts crossings and severe detours of
-the links of the edit and never the cost. With `allowFull`, a failure runs stages 2 to 9 and the report gives the reasons. The result
+the links of the edit and never the cost, and it keeps the preferred relations of the level 1 drawing (`keepsPreferences`). With `allowFull`, a failure runs stages 2 to 9 and the report gives the reasons. The result
 saves, replays and exports as any drawing. User rules: [incremental layout](../incremental-layout.md).
 
 ## Hand layout
