@@ -2,12 +2,13 @@ import { center } from '../place.js';
 import type { Kept } from './keep.js';
 import type { Match } from './match.js';
 import type { Give } from './stage.js';
-import { violated } from './units.js';
+import { violations } from './units.js';
 import type { Drawing, Network } from '../types.js';
 
 /** What may move at level 2. `released` nodes give up their place; the others give `give` (R-e of the design). `firm`: at
- * level 1, no standing box even grows. */
-export interface Relax { released: ReadonlySet<string>; give?: Give; firm?: boolean }
+ * level 1, no standing box even grows. `anywhere`: at level 1, an object without a place beside the others takes any free room
+ * of its frame. */
+export interface Relax { released: ReadonlySet<string>; give?: Give; firm?: boolean; anywhere?: boolean }
 
 /** The standing nodes that a level 2 drawing may move by name: at most so many ends of the edit, and so many of their
  * neighbours, the nearest first. */
@@ -27,7 +28,7 @@ export function nearby(net: Network, old: Drawing, match: Match, kept: Kept): Ne
   for (const l of net.links) if (kept.links.has(l.id)) { touch(l.from); touch(l.to); }
   for (const w of old.links) if (!stays.has(w.id)) { touch(w.from); touch(w.to); }
   for (const { pin } of kept.loose) if (pin.active) touch(pin.id);
-  for (const id of violated(kept.stage)) weight.set(id, (weight.get(id) ?? 0) + 1);
+  for (const id of new Set(violations(kept.stage).flatMap(v => v.ids))) weight.set(id, (weight.get(id) ?? 0) + 1);
   // A node with many changed links can gain most. Ties go by the id.
   const touched = [...weight].filter(([id]) => stands(id)).sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1)).map(([id]) => id);
   const fresh = net.items.filter(b => !match.bodies.has(b.id)), groups = new Set([...touched.map(id => items.get(id)!.parent), ...fresh.map(b => b.parent)]);

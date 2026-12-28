@@ -61,7 +61,7 @@ export const membersOf = (stage: Stage, parent: string | undefined) => byParent(
  * two smaller ones for a full frame. The least one leaves room for a link with its clearance on both sides. */
 export const GAPS = [GAP, 20, 12] as const;
 /** The room of a member inside its frame, in px, that needs no growth. `fitFrames` keeps the same. */
-const INNER = 8;
+export const INNER = 8;
 
 /** Whether the name of a node stands in its box and clear of its ports. */
 export const nameClear = (body: Body, titleBox: Rect, pins: readonly Terminal[]) => holds(body, titleBox) && !pins.some(p => overlaps(p, titleBox));

@@ -19,8 +19,8 @@ export interface Kept {
   ports: Map<string, PortCause>;
   /** The boxes that can grow in more than one way, with the number of the ways. */
   growths: Map<string, number>;
-  /** Edits that no place could satisfy. */
-  refused: string[];
+  /** The boxes whose new content no place could satisfy. */
+  refused: { id: string; error: string }[];
 }
 
 /** An old title box for the new title: the same middle on a node, the same edge and middle on a frame. */
@@ -105,7 +105,7 @@ function fitted(stage: Stage, body: Body, links: readonly Wire[]): Change[] | st
 /** The standing part of `old`. An item in `released` gives up its place, with everything in it. `give` is the freedom of
  * the others (level 2), `firm` the lack of any (after a removal). `pick` chooses one of the ways to grow a box. */
 export function keepPrevious(net: Network, old: Drawing, match: Match, { released, give, firm }: Relax, pick: (id: string) => number = () => 0): Kept {
-  const refused: string[] = [], growable = new Map<string, number>(), loose: Kept['loose'] = [], links = new Map<string, LinkCause>(), ports = new Map<string, PortCause>();
+  const refused: Kept['refused'] = [], growable = new Map<string, number>(), loose: Kept['loose'] = [], links = new Map<string, LinkCause>(), ports = new Map<string, PortCause>();
   let stage: Stage = { net, bodies: new Map(), pins: new Map(), wires: [], ...(give ? { give } : {}), ...(firm ? { firm } : {}) };
   const parentOf = new Map(net.items.map(b => [b.id, b.parent]));
   const level = (id: string): number => { const up = parentOf.get(id); return up === undefined ? 0 : 1 + level(up); };
@@ -120,9 +120,12 @@ export function keepPrevious(net: Network, old: Drawing, match: Match, { release
     if (was.parent !== item.parent) elsewhere.add(item.id);
     stage = apply(stage, { bodies: [titled(item, was)], pins: [] });
   }
+  /** The ports that get their first link. They take their seats after the boxes have their size, so they hold no side. */
+  const spares = new Map<string, Terminal>();
   for (const pin of net.pins) {
     const was = match.pins.get(pin.id);
-    if (was && stage.bodies.has(pin.owner)) stage = apply(stage, { bodies: [], pins: [seated(pin, was)] });
+    if (!was || !stage.bodies.has(pin.owner)) continue;
+    if (match.edit.spare.has(pin.id)) spares.set(pin.id, { ...seated(pin, was), active: false }); else stage = apply(stage, { bodies: [], pins: [seated(pin, was)] });
   }
   const drop = (id: string) => {
     const gone = new Set([id]);
@@ -156,18 +159,21 @@ export function keepPrevious(net: Network, old: Drawing, match: Match, { release
     // The old box first: the name stays where it was, or it moves between the ports.
     const place = node ? [body.titleBox, seatedName(body, own)].find(r => nameClear(body, r, own)) : undefined;
     if (place) { stage = apply(stage, { bodies: [{ ...body, titleBox: place }], pins: [] }); continue; }
-    const ways = fitted(stage, body, old.links);
-    if (typeof ways === 'string') { refused.push(ways); continue; }
+    // With room for a spare port where it stood too: when the box is full, no other side can have it.
+    const mine = [...spares.values()].filter(p => p.owner === item.id), plain = fitted(stage, body, old.links), roomy = mine.length ? fitted(apply(stage, { bodies: [], pins: mine }), body, old.links) : [];
+    if (typeof plain === 'string' && !(roomy.length && typeof roomy !== 'string')) { refused.push({ id: item.id, error: plain }); continue; }
+    const lists = [plain, roomy].filter(list => typeof list !== 'string'), ways = Array.from({ length: GROWTHS }, (_, i) => lists.flatMap(list => list[i] ?? [])).flat().slice(0, GROWTHS);
     if (ways.length > 1) growable.set(item.id, ways.length);
-    const change = ways[Math.min(pick(item.id), ways.length - 1)]!;
-    for (const p of change.pins) if (p.owner === item.id) ports.set(p.id, p.active ? 'edited' : 'grown');
-    stage = apply(stage, change);
+    const { bodies, pins } = ways[Math.min(pick(item.id), ways.length - 1)]!;
+    for (const p of pins) if (spares.has(p.id)) spares.set(p.id, p); else if (p.owner === item.id) ports.set(p.id, p.active ? 'edited' : 'grown');
+    stage = apply(stage, { bodies, pins: pins.filter(p => !spares.has(p.id)) });
   }
 
   // A port with its first link looks for its best place. A port whose new box does not fit looks for another one.
   for (const pin of net.pins) {
-    const body = stage.bodies.get(pin.owner), was = match.pins.get(pin.id), now = stage.pins.get(pin.id);
+    const body = stage.bodies.get(pin.owner), was = match.pins.get(pin.id), now = stage.pins.get(pin.id), spare = spares.get(pin.id);
     if (!body) continue;
+    if (spare) { loose.push({ pin, old: spare }); continue; }
     const same = now && now.w === was!.w && now.h === was!.h;
     let fits = now && onFace(now, body, eps) && !overlaps(now, body.titleBox) && (same || !pinsOf(stage, body.id).some(p => p.id !== pin.id && overlaps(p, now)));
     if (fits && !same) {
@@ -175,7 +181,7 @@ export function keepPrevious(net: Network, old: Drawing, match: Match, { release
       const box = outline(stage, body), grown = around(stage, body.parent, box, body.id, hull([body, ...pinsOf(stage, body.id).filter(p => p.id !== pin.id), was!]));
       if (typeof grown === 'string') fits = false; else stage = apply(stage, grown);
     }
-    if (fits && !(pin.active && !was!.active)) continue;
+    if (fits) continue;
     if (was) ports.set(pin.id, 'edited');
     loose.push({ pin, ...(now ? { old: now } : {}) });
   }

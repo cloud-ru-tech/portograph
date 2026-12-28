@@ -7,9 +7,9 @@ import type { Drawing, Face, Network, Point, Size } from '../types.js';
 /** What an incremental layout did to the previous drawing. The moves, sizes and wires come from a comparison of the two
  * drawings, not from the steps that made them (CODING_STANDARDS R5); only the causes come from the steps. */
 
-/** `new`: a link that was not there. `edited`: its ends, its direction, its label or one of its end objects changed.
- * `obstructed`: a new or changed object stands on the old route. `relaxed`: an
- * object at the link gave up its place, at level 2 or in a full layout. */
+/** `new`: a link that was not there. `edited`: the author changed its ends, its direction or its content, or one of its end
+ * objects or its bus. `obstructed`: a new or changed object stands on the old route. `relaxed`: an object at the link gave
+ * up its place, at level 2 or in a full layout. */
 export type LinkCause = 'new' | 'edited' | 'obstructed' | 'relaxed';
 /** `spare`: the first link of an idle port. `edited`: the label, the links or the owner of the port changed. `grown`: an
  * idle port on a side of a box that grew. `yielded`: an idle port that gave its place to a port with a link. `relaxed`:
@@ -75,13 +75,14 @@ const risen = (before: number, after: number) => after - before >= RISE && after
 
 export interface Causes { links: ReadonlyMap<string, LinkCause>; ports: ReadonlyMap<string, PortCause> }
 
-interface Route { bus: boolean; runs: Point[][] }
+/** `wires`: the wires of the drawing that show the link. */
+interface Route { bus: boolean; wires: string[]; runs: Point[][] }
 /** The route of each link of the author, by its id. A link in a mesh bus has no wire of its own: its route is the taps of
- * its two nodes. The taps are no links of the author. */
+ * its two nodes, in the order of the nodes, since a bus shows no direction. The taps are no links of the author. */
 function routes(d: Pick<Drawing, 'items' | 'pins' | 'links'>): Map<string, Route> {
   const pins = new Map(d.pins.map(p => [p.id, p])), items = new Map(d.items.map(b => [b.id, b])), found = new Map<string, Route>(), taps = new Map<string, Drawing['links']>();
   for (const w of d.links) {
-    if (!isMeshTap(w, pins, items)) { found.set(w.id, { bus: false, runs: [w.points] }); continue; }
+    if (!isMeshTap(w, pins, items)) { found.set(w.id, { bus: false, wires: [w.id], runs: [w.points] }); continue; }
     const bus = pins.get(w.to)!.owner;
     taps.set(bus, [...(taps.get(bus) ?? []), w]);
   }
@@ -89,12 +90,15 @@ function routes(d: Pick<Drawing, 'items' | 'pins' | 'links'>): Map<string, Route
     // An end reads `node` or `node.port`. An id can hold a dot, so the longest owner is the right one.
     const tapOf = (end: string) => (taps.get(b.id) ?? []).filter(w => { const { owner } = pins.get(w.from)!; return end === owner || end.startsWith(owner + '.'); })
       .sort((p, q) => pins.get(q.from)!.owner.length - pins.get(p.from)!.owner.length)[0];
-    found.set(id, { bus: true, runs: ends.flatMap(end => { const w = tapOf(end); return w ? [w.points] : []; }) });
+    const own = ends.flatMap(end => tapOf(end) ?? []).map(w => ({ w, owner: pins.get(w.from)!.owner })).sort((p, q) => p.owner < q.owner ? -1 : p.owner > q.owner ? 1 : 0);
+    found.set(id, { bus: true, wires: own.map(({ w }) => w.id), runs: own.map(({ w }) => w.points) });
   }
   return found;
 }
+const sameRun = (a: readonly Point[], b: readonly Point[]) => a.length === b.length && a.every((p, k) => near(p, b[k]!));
+/** Whether two routes look the same. A link that only turned round has the same picture. */
 const sameRoute = (a: Route, b: Route) => a.bus === b.bus && a.runs.length === b.runs.length &&
-  a.runs.every((run, i) => run.length === b.runs[i]!.length && run.every((p, k) => near(p, b.runs[i]![k]!)));
+  a.runs.every((run, i) => sameRun(run, b.runs[i]!) || sameRun([...run].reverse(), b.runs[i]!));
 
 /** `level`: what the search did. 1 becomes 0 when the accepted drawing shows no change of geometry (R5). */
 export function describe(net: Network, old: Drawing, next: Drawing, match: Match, causes: Causes, level: 1 | 2 | 'full',
@@ -124,10 +128,11 @@ export function describe(net: Network, old: Drawing, next: Drawing, match: Match
     if (from.side !== to.side || !near({ x: from.x + way.x, y: from.y + way.y }, to)) movedPorts.push({ id: p.id, from, to, cause: edit.spare.has(p.id) ? 'spare' : causes.ports.get(p.id) ?? (was.active ? 'relaxed' : 'grown') });
   }
   const reroutedLinks = [...after].sort(([a], [b]) => a < b ? -1 : 1).flatMap(([id, route]) => {
-    const wire = match.links.get(id), was = route.bus ? before.get(match.partners.get(id) ?? '') : wire && { bus: false, runs: [wire.points] };
+    const was = before.get(match.partners.get(id) ?? '');
     if (was && sameRoute(was, route)) return [];
-    // A link that is as it was moved with the objects round it; one without its old wire was edited.
-    return [{ id, cause: edit.added.has(id) ? 'new' as const : causes.links.get(id) ?? (wire || (route.bus && was?.bus) ? 'relaxed' as const : 'edited' as const) }];
+    // What the author did to a link comes first. Then the reason of the step that drew it. A link that goes into a bus or
+    // out of one has no other reason than the edit of the bus.
+    return [{ id, cause: edit.added.has(id) ? 'new' as const : edit.edited.has(id) ? 'edited' as const : route.wires.map(wire => causes.links.get(wire)).find(cause => cause !== undefined) ?? (was?.bus === route.bus ? 'relaxed' as const : 'edited' as const) }];
   });
   const added = objects(net, match.bodies, match.pins, [...edit.added].sort()), removed = objects(old, keptBodies, keptPins, [...edit.removed].sort());
   const still = ![movedNodes, resized, movedPorts, reroutedLinks, ...Object.values(added), ...Object.values(removed)].some(list => list.length);

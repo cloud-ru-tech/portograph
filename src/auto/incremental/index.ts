@@ -5,9 +5,11 @@ import { keepsPreferences } from '../preferences.js';
 import { byGain, gainOf, gainSteps, GAIN, hopeful, passes, type Gain, type GainLimit } from './gain.js';
 import { keepPrevious, type Kept } from './keep.js';
 import { matchPrevious, type Contents, type Match } from './match.js';
-import { propose, taskOf, type Choice, type Drawn, type Fault, type Task } from './propose.js';
+import { mend, type Failed } from './mend.js';
+import { propose, taskOf, type Choice, type Drawn, type Task } from './propose.js';
 import { nearby, repairs, type Relax } from './relax.js';
 import { describe, IncrementalLayoutError, type IncrementalReport } from './report.js';
+import { effort } from './stage.js';
 import type { WireWork } from './wires.js';
 import type { Candidate } from '../ranking.js';
 import type { Drawing, Network } from '../types.js';
@@ -33,12 +35,13 @@ const LAST_SCANS = 45_000_000;
 const GAIN_SCANS = 1_500_000;
 
 type Trial = Drawn & { counts: Map<string, number> };
-interface Refused extends Fault { counts: Map<string, number> }
+type Refused = Failed;
 type Better = (a: Drawn, b: Drawn) => boolean;
 
 /** Everything that the searches of one edit share. */
 interface Edit { net: Network; old: Drawing; match: Match; unit: number; outward: boolean; work: IncrementalReport['work'] }
-interface Found { best?: Drawn; trials: Drawn[]; reasons: string[]; kept: Kept }
+/** `crowded`: an object of the edit had no place beside the others in one of the drawings. */
+interface Found { best?: Drawn; trials: Drawn[]; reasons: string[]; kept: Kept; crowded?: boolean }
 
 const priceOf = (edit: Edit, d: Drawn) => d.metrics.cost + UNTIDY * d.untidy + WAY * d.moved.way / edit.unit;
 /** The order of valid drawings: the preferred relations of the standing objects, less motion of them, no linked port
@@ -47,19 +50,20 @@ const priceOf = (edit: Edit, d: Drawn) => d.metrics.cost + UNTIDY * d.untidy + W
 const calmer = (edit: Edit): Better => (a, b) => (a.lost - b.lost || a.pushed - b.pushed || Math.sign(a.dragged) - Math.sign(b.dragged) || a.moved.nodes - b.moved.nodes || a.obstructed - b.obstructed || a.detours - b.detours || a.astray - b.astray ||
   priceOf(edit, a) - priceOf(edit, b) + 1e-9) < 0;
 
-/** The descent of one search: change one choice, draw the whole sheet, keep the better drawing. */
+/** The descent of one search: change one choice, draw the whole sheet, keep the better drawing. A first choice without a
+ * valid drawing is corrected before that (`mend`). */
 function search(edit: Edit, relax: Relax, better: Better, proposals: number, scans: number, first = scans): Found {
-  const { net, old, match, unit, outward, work } = edit, { released } = relax, tasks = new Map<string, Task>();
+  const { net, old, match, unit, outward, work } = edit, tasks = new Map<string, Task>();
   /** The standing part for the chosen growths, made once for each: the other choices do not change it. */
   const taskFor = (choice: Choice) => {
     const pick = (id: string) => choice.get('grow ' + id) ?? 0, key = JSON.stringify([...choice].filter(([k, n]) => n && k.startsWith('grow ')).sort());
-    const task = tasks.get(key) ?? taskOf(net, old, match, keepPrevious(net, old, match, relax, pick), released, unit, outward);
+    const task = tasks.get(key) ?? taskOf(net, old, match, keepPrevious(net, old, match, relax, pick), relax, unit, outward);
     tasks.set(key, task);
     return task;
   };
   const { kept } = taskFor(new Map());
   const trials: Drawn[] = [], reasons = new Set<string>(), wires: WireWork = { wires: 0, scans: 0, exhausted: 0 };
-  if (kept.refused.length && !kept.growths.size) return { trials, reasons: kept.refused, kept };
+  if (kept.refused.length && !kept.growths.size) return { trials, reasons: kept.refused.map(r => r.error), kept };
   let count = 0;
   function attempt(choice: Choice): Trial | Refused {
     count++;
@@ -69,29 +73,37 @@ function search(edit: Edit, relax: Relax, better: Better, proposals: number, sca
     for (const error of result.errors) if (reasons.size < 20) reasons.add(error);
     return { ...result, counts };
   }
-  let choice: Choice = new Map(), best = attempt(choice);
-  const tried = new Set<string>(['']);
+  const tried = new Set<string>(['']), ownerOf = new Map(net.pins.map(p => [p.id, p.owner])), linkOf = new Map(net.links.map(l => [l.id, l])), parentOf = new Map(net.items.map(b => [b.id, b.parent]));
   const keyOf = (c: Choice) => [...c].filter(([, n]) => n).sort(([a], [b]) => a < b ? -1 : 1).map(([k, n]) => k + '=' + n).join('|');
-  const ownerOf = new Map(net.pins.map(p => [p.id, p.owner]));
-  /** The questions in a fixed order: growths, places, port variants, seats (the ids are sorted in the network). While there
-   * is no drawing, the ones at the fault come first (`Fault.at`). */
-  const questions = (now: Trial | Refused) => {
-    const at = 'drawing' in now ? undefined : now.at, near = ([key]: [string, number]) => { const id = key.slice(key.indexOf(' ') + 1); return at?.has(ownerOf.get(id) ?? id) ? 0 : 1; };
-    return [...now.counts].sort((a, b) => near(a) - near(b));
+  const over = (id: string): string[] => { const up = parentOf.get(id); return up === undefined ? [id] : [id, ...over(up)]; };
+  /** Whether a question is about an object of a fault, about what is in it, or about a frame round it. */
+  const concerns = (key: string, fault: ReadonlySet<string>) => {
+    const [kind] = key.split(' ', 1), id = key.slice(kind!.length + 1), link = linkOf.get(id);
+    const objects = kind === 'gap' ? [link!.from, link!.to].map(pin => ownerOf.get(pin)!) : [ownerOf.get(id) ?? id];
+    return objects.some(o => over(o).some(up => fault.has(up)) || [...fault].some(f => over(f).includes(o)));
   };
-  for (let improved = true; improved;) {
+  const spent = (limit: number) => count >= proposals || wires.scans >= limit;
+  const fresh = (next: Choice, limit: number) => {
+    const id = keyOf(next);
+    if (tried.has(id)) return 'known' as const;
+    if (spent(limit)) return undefined;
+    tried.add(id);
+    return attempt(next);
+  };
+  let choice: Choice = new Map(), best: Trial | undefined;
+  const begin = attempt(choice);
+  if ('drawing' in begin) best = begin; else { const found = mend<Trial>(begin, concerns, next => fresh(next, first)); if (found) { best = found.drawn; choice = found.choice; } }
+  for (let improved = !!best; best && improved;) {
     improved = false;
-    for (const [key, options] of questions(best)) for (let n = 0; n < options; n++) {
-      const next = new Map([...choice, [key, n]]), id = keyOf(next);
-      if (tried.has(id) || count >= proposals || wires.scans >= ('drawing' in best ? scans : first)) continue;
-      tried.add(id);
-      const trial = attempt(next);
-      if (!('drawing' in trial) || ('drawing' in best && !better(trial, best))) continue;
+    // The questions in a fixed order: growths, places, port variants, seats (the ids are sorted in the network).
+    for (const [key, options] of best.counts) for (let n = 0; n < options; n++) {
+      const next = new Map([...choice, [key, n]]), trial = fresh(next, scans);
+      if (!trial || trial === 'known' || !('drawing' in trial) || !better(trial, best)) continue;
       best = trial; choice = next; improved = true;
     }
   }
   work.proposals += count; work.wires += wires.wires; work.scans += wires.scans; work.exhausted += wires.exhausted;
-  return { ...('drawing' in best ? { best } : {}), trials, reasons: [...reasons], kept };
+  return { ...(best ? { best } : {}), trials, reasons: [...reasons], kept, crowded: [...tasks.values()].some(t => [...t.places.values()].some(p => !p.spots.length)) };
 }
 
 /**
@@ -132,16 +144,18 @@ function standing(net: Network, old: Drawing, contents?: Contents) {
   const edit = editOf(net, old, contents), still = atPlace(edit, PROPOSALS, SCANS), { kept } = still;
   let { reasons } = still;
   if (still.best) return { edit, kept, base: still.best, level: 1 as const, reasons };
+  const roomy = still.crowded ? search(edit, { released: new Set(), anywhere: true }, calmer(edit), PROPOSALS, SCANS).best : undefined;
   const spent = edit.work.scans, left = () => REPAIR_SCANS - (edit.work.scans - spent);
   for (const step of repairs(nearby(net, old, edit.match, kept))) {
     const found = step.flatMap(relax => edit.work.scans < LAST_SCANS ? search(edit, relax, calmer(edit), PROPOSALS, left()) : []), better = calmer(edit);
     const base = found.flatMap(f => f.best ?? []).reduce<Drawn | undefined>((a, b) => a && !better(b, a) ? a : b, undefined);
-    if (base) return { edit, kept, base, level: 2 as const, reasons };
+    // An object of the edit in the free room can go far from its old place, and a small shift of its neighbours can be calmer.
+    if (base) return roomy && effort(roomy.moved) <= effort(base.moved) ? { edit, kept, base: roomy, level: 1 as const, reasons } : { edit, kept, base, level: 2 as const, reasons };
     // The reasons that stay when more objects may move are the ones that a reader can act on.
     const open = found.flatMap(f => f.reasons);
     if (open.length) reasons = [...new Set(open)];
   }
-  return { edit, kept, base: undefined, level: 2 as const, reasons };
+  return { edit, kept, base: roomy, level: roomy ? 1 as const : 2 as const, reasons };
 }
 
 /** The links of the edit that `base` had to draw. One that keeps its old route brings nothing new to read. */

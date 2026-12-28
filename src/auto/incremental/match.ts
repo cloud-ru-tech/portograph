@@ -130,8 +130,16 @@ function matchBuses(net: Network, old: Drawing, bodies: Map<string, Body>, partn
   }
 }
 
+/** Two values with the same content. The order of the fields has no meaning: a saved file can come back in another one. A
+ * field without a value is an absent one. */
+function same(a: unknown, b: unknown): boolean {
+  if (a === b) return true;
+  if (typeof a !== 'object' || typeof b !== 'object' || !a || !b || Array.isArray(a) !== Array.isArray(b)) return false;
+  const p = a as Record<string, unknown>, q = b as Record<string, unknown>;
+  return [...new Set([...Object.keys(p), ...Object.keys(q)])].every(key => same(p[key], q[key]));
+}
 /** The two contents of an object that `keys` name are equal. */
-const alike = <T extends object>(a: T, b: T, keys: readonly (keyof T)[]) => keys.every(key => JSON.stringify(a[key]) === JSON.stringify(b[key]));
+const alike = <T extends object>(a: T, b: T, keys: readonly (keyof T)[]) => keys.every(key => same(a[key], b[key]));
 
 /** Whether the author changed the node or group `item`: its content, or the group that it is in. A member of a removed
  * group did not change. */

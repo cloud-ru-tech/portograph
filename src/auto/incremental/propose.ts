@@ -11,10 +11,11 @@ import { expand, overlaps } from '../routing/labels.js';
 import { openings } from './gap.js';
 import type { Kept } from './keep.js';
 import type { Match } from './match.js';
+import type { Relax } from './relax.js';
 import type { LinkCause, PortCause } from './report.js';
 import { inLine, seatOptions, segment, type Aim } from './seats.js';
 import { apply, GAPS, holds, hull, membersOf, motion, outline, pinsOf, pushOf, rooms, type Motion, type Stage } from './stage.js';
-import { lineFault, seatUnit, spotsFor, unitOf, violation, type Far, type Unit } from './units.js';
+import { lineFault, seatUnit, spotsFor, unitOf, violations, type Far, type Unit } from './units.js';
 import { captioned, drawWire, fits, type WireWork } from './wires.js';
 import type { Body, Drawing, Network, Pin, Point, Terminal, Wire } from '../types.js';
 
@@ -30,12 +31,12 @@ const MOST = 15_000_000;
  * free port. A missing entry is 0, the best by the estimate. */
 export type Choice = ReadonlyMap<string, number>;
 /** What stands and what is open before the first choice. */
-export interface Task { net: Network; old: Drawing; match: Match; kept: Kept; units: readonly Unit[]; released: ReadonlySet<string>; unit: number; outward: boolean;
+export interface Task { net: Network; old: Drawing; match: Match; kept: Kept; units: readonly Unit[]; released: ReadonlySet<string>; anywhere: boolean; unit: number; outward: boolean;
   /** The places of an object, by the choices before it: many drawings of one search differ only after them. */
   places: Map<string, ReturnType<typeof spotsFor>> }
-export function taskOf(net: Network, old: Drawing, match: Match, kept: Kept, released: ReadonlySet<string>, unit: number, outward: boolean): Task {
+export function taskOf(net: Network, old: Drawing, match: Match, kept: Kept, { released, anywhere = false }: Relax, unit: number, outward: boolean): Task {
   const roots = net.items.filter(b => !kept.stage.bodies.has(b.id) && (b.parent === undefined || kept.stage.bodies.has(b.parent)));
-  return { net, old, match, kept, units: roots.map(root => unitOf(net, root)), released, unit, outward, places: new Map() };
+  return { net, old, match, kept, units: roots.map(root => unitOf(net, root)), released, anywhere, unit, outward, places: new Map() };
 }
 /** `moved`: the old nodes with another centre, and the sum of their ways in px. `pushed`: the effort of the moves (`effort`),
  * where the objects of the edit count without their way: the quality of their place comes first. A node that only grew
@@ -44,15 +45,20 @@ export function taskOf(net: Network, old: Drawing, match: Match, kept: Kept, rel
 export interface Drawn { drawing: Drawing; metrics: Metrics; moved: Motion; pushed: number; dragged: number; lost: number; obstructed: number; detours: number; astray: number; untidy: number;
   links: Map<string, LinkCause>; ports: Map<string, PortCause> }
 
-/** Why there is no drawing. `at`: the objects at the ends of the links without a route, or the owner of a port without a
- * place; another choice there can help. */
-export interface Fault { errors: string[]; at?: ReadonlySet<string> }
+/** The steps of a drawing, in their order. A step begins only when the one before it has no fault. */
+export const STEPS = { growth: 0, place: 1, seat: 2, relation: 3, route: 4, check: 5 } as const;
+/** Why there is no drawing. `step`: how far it came. `faults`: for each box, port, relation or link that failed there, the
+ * objects where another choice can help. The last check names no objects. */
+export interface Fault { errors: string[]; step: number; faults: ReadonlySet<string>[] }
 
 /** One complete drawing for a choice, or the reasons why there is none. */
-export function propose({ net, old, match, kept, units, released, unit, outward, places }: Task, choice: Choice, counts: Map<string, number>, wireWork: WireWork): Drawn | Fault {
+export function propose({ net, old, match, kept, units, released, anywhere, unit, outward, places }: Task, choice: Choice, counts: Map<string, number>, wireWork: WireWork): Drawn | Fault {
   let stage = kept.stage;
   for (const [id, count] of kept.growths) counts.set('grow ' + id, count);
-  if (kept.refused.length) return { errors: kept.refused };
+  /** The boxes beside an object that this edit places or grows. */
+  const beside = (id: string) => { const parent = net.items.find(b => b.id === id)!.parent; return net.items.filter(b => b.parent === parent && (kept.growths.has(b.id) || units.some(u => u.root === b))).map(b => b.id).concat(parent ?? []); };
+  if (kept.refused.length) return { step: STEPS.growth, errors: kept.refused.map(r => r.error), faults: kept.refused.map(r => new Set([r.id, ...beside(r.id)])) };
+  const errors: string[] = [], faults: Fault['faults'] = [];
   const moves = kept.stage.give !== undefined, ports = new Map(kept.ports);
   const picked = <T>(key: string, list: readonly T[]) => { counts.set(key, list.length); return list[Math.min(choice.get(key) ?? 0, list.length - 1)]; };
   const pins = new Map(net.pins.map(p => [p.id, p])), ends = frameEnds(net.items);
@@ -62,6 +68,8 @@ export function propose({ net, old, match, kept, units, released, unit, outward,
   const placeOf = (p: Pin) => { const at = stage.pins.get(p.id) ?? stage.bodies.get(p.owner); return at && center(at); };
   const farOf = (u: Unit): Far[] => { const own = new Set(u.pins.map(p => p.id)); return u.pins.flatMap(p => linksOf.get(p.id)!.flatMap(({ link, other }) => { const at = own.has(other.id) ? undefined : placeOf(other); return at ? [{ link, own: p.id, at }] : []; })); };
 
+  /** The old places in a group of the objects that this drawing takes out of it. */
+  const left = (group: string | undefined) => old.items.filter(b => b.kind !== 'mesh' && b.parent === group && kept.stage.bodies.get(b.id)?.parent !== group).map(center);
   const waiting = [...units], spots = new Map<string, ReturnType<typeof center>>();
   let before = '';
   const variantOf = (u: Unit) => picked('variant ' + u.root.id, [[0, outward], [1, outward], [0, !outward]] as const)!;
@@ -70,19 +78,22 @@ export function propose({ net, old, match, kept, units, released, unit, outward,
     const next = waiting.reduce((a, b) => farOf(b).length > farOf(a).length ? b : a), id = next.root.id, far = farOf(next);
     waiting.splice(waiting.indexOf(next), 1);
     const was = released.has(id) ? old.items.find(b => b.id === id) : undefined;
-    const { spots: found, refused } = places.get(before) ?? spotsFor(stage, next, far, unit, SPOTS, outward, was && center(was));
+    const { spots: found, refused } = places.get(before) ?? spotsFor(stage, next, far, unit, SPOTS, outward, was && center(was), anywhere ? left(next.root.parent) : undefined);
     places.set(before, { spots: found, refused });
     const spot = picked('place ' + id, found);
     const where = next.root.parent === undefined ? 'on the sheet' : 'in group ' + next.root.parent;
-    if (!spot) return { errors: [`No free place for ${next.root.kind} ${id} ${where}: ${refused.slice(0, 3).join(', ') || 'no candidate'}`] };
+    const none = (why: string) => { errors.push(`No free place for ${next.root.kind} ${id} ${where}: ${why}`); faults.push(new Set([id, ...beside(id)])); before += JSON.stringify([id, 'none']); };
+    if (!spot) { none(refused.slice(0, 3).join(', ') || 'no candidate'); continue; }
     const [variant, turned] = variantOf(next), seats = seatUnit(net, next, far, spot.at, variant, turned);
     if (moves) stage = apply(stage, spot);
     const seated = settle(stage, next, seats);
-    if (typeof seated === 'string') return { errors: [`No free place for ${next.root.kind} ${id} ${where}: ${seated}`] };
+    if (typeof seated === 'string') { none(seated); continue; }
     stage = seated;
     spots.set(id, spot.at);
     before += JSON.stringify([id, choice.get('place ' + id) ?? 0, choice.get('variant ' + id) ?? 0]);
   }
+
+  if (faults.length) return { step: STEPS.place, errors, faults };
 
   const aimsOf = (p: Pin): Aim[] => linksOf.get(p.id)!.flatMap(({ other }) => { const at = placeOf(other); return at && other.id !== p.id ? [{ at, inward: ends.inward(p, other) }] : []; });
   // Linked ports first: an idle one takes the room that stays.
@@ -92,11 +103,14 @@ export function propose({ net, old, match, kept, units, released, unit, outward,
     const option = pin.active ? picked('seat ' + pin.id, options) : options[0];
     if (!option) {
       const linked = pinsOf(stage, body.id).filter(p => p.active).map(p => p.id);
-      return { at: new Set([body.id]), errors: [`No free place for port ${pin.id} on ${body.kind} ${body.id}: no side has room, and the box cannot grow beside ${linked.length ? 'linked ports ' + linked.slice(0, 4).join(', ') : 'its neighbours'}`] };
+      faults.push(new Set([body.id]));
+      errors.push(`No free place for port ${pin.id} on ${body.kind} ${body.id}: no side has room, and the box cannot grow beside ${linked.length ? 'linked ports ' + linked.slice(0, 4).join(', ') : 'its neighbours'}`);
+      continue;
     }
     stage = apply(apply(stage, option), { bodies: [], pins: [option.seat, ...option.yielded] });
     for (const p of option.yielded) ports.set(p.id, 'yielded');
   }
+  if (faults.length) return { step: STEPS.seat, errors, faults };
   for (const { pin } of loose) {
     const seat = stage.pins.get(pin.id)!, aims = aimsOf(pin), body = stage.bodies.get(pin.owner)!;
     const moved = pin.active && !pin.fan && !body.mesh && aims.length === 1 ? inLine(stage, body, seat, aims[0]!) : undefined;
@@ -112,8 +126,8 @@ export function propose({ net, old, match, kept, units, released, unit, outward,
     const ways = openings(stage, link), way = ways.length ? picked('gap ' + link.id, [...ways, { bodies: [], pins: [] }]) : undefined;
     if (way) stage = apply(stage, way);
   }
-  const missed = violation(stage);
-  if (missed) return { errors: [missed] };
+  const missed = violations(stage);
+  if (missed.length) return { step: STEPS.relation, errors: missed.map(m => m.error), faults: missed.map(m => new Set(m.ids)) };
   return connect(net, old, match, kept, units, released, centreTitles(old, stage), unit, wireWork, ports);
 }
 
@@ -203,18 +217,20 @@ function connect(net: Network, old: Drawing, match: Match, kept: Kept, units: re
   const spent = work.exhausted, start = work.scans, used = () => work.scans - start;
   const redraw = (link: Network['links'][number]) => {
     const before = wires.get(link.id);
+    searched.add(link.id);
     wires.delete(link.id);
     const w = drawWire(draw(), link, unit, work, before ? [before.points] : seedsOf(link), used() < CAREFUL) ?? before;
     if (w) wires.set(link.id, w);
     return !!w;
   };
   const bare = () => missing.filter(l => !wires.has(l.id));
-  const failed = (): Fault => ({ at: new Set(bare().flatMap(l => [stage.pins.get(l.from)!.owner, stage.pins.get(l.to)!.owner])), errors: bare().map(l => `No free route for link ${l.id} beside the links that stay${work.exhausted > spent || used() >= MOST ? ' within the search limit' : ''}`) });
+  const searched = new Set<string>();
+  const failed = (): Fault => ({ step: STEPS.route, faults: bare().filter(l => searched.has(l.id)).map(l => new Set([stage.pins.get(l.from)!.owner, stage.pins.get(l.to)!.owner])), errors: bare().map(l => `No free route for link ${l.id} beside the links that stay${work.exhausted > spent || used() >= MOST ? ' within the search limit' : ''}`) });
   for (const link of missing) if (used() >= MOST) return failed(); else redraw(link);
   // The second round gives each link one more search beside all the others. A link that has no route yet comes first,
   // since the drawing fails without it.
   const open = missing.length > 1 ? bare() : [];
-  for (const link of open) if (!redraw(link)) return failed();
+  for (const link of open) if (used() >= MOST || !redraw(link)) return failed();
   if (bare().length) return failed();
   if (missing.length > 1) for (const link of missing) if (!open.includes(link) && used() < CAREFUL) redraw(link);
   const drawn = draw(), haloed: Drawing = { ...drawn, items: chordHalos(drawn) };
@@ -223,7 +239,7 @@ function connect(net: Network, old: Drawing, match: Match, kept: Kept, units: re
   const finished = { ...aligned, links: aligned.links.map(w => ({ ...w })) };
   extendTraces(net, finished, new Set(links.keys()));
   const { errors, metrics } = evaluate(net, finished);
-  if (errors.length) return { errors };
+  if (errors.length) return { step: STEPS.check, errors, faults: [] };
   // One node is the jog that is never a detour (`excursionUnits` of the placement trial).
   const detours = finished.links.filter(w => links.has(w.id) && w.from !== w.to && routeLength(w) - reach(w) > unit).length;
   const placed = new Set(units.flatMap(u => released.has(u.root.id) ? [] : u.items.map(b => b.id)));

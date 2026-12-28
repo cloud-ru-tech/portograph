@@ -4,7 +4,7 @@ import { placeGrid } from '../grid.js';
 import { center, placeScene } from '../place.js';
 import { expand, overlaps } from '../routing/labels.js';
 import { crosses, segment } from './seats.js';
-import { apply, bottom, GAPS, hull, membersOf, motion, outline, right, rooms, type Change, type Stage } from './stage.js';
+import { apply, bottom, GAPS, hull, INNER, membersOf, motion, outline, right, rooms, type Change, type Stage } from './stage.js';
 import type { Body, Cable, Item, Network, Pin, Placement, Point, Rect, Terminal } from '../types.js';
 
 /** A new item with everything in it. All its boxes are new, so it gets its place as one block. */
@@ -109,8 +109,9 @@ export function lineFault(box: Rect, others: readonly Rect[]): 0 | 1 | 2 {
  * The candidates stand in line with the far ends and with the members of the frame, or beside them at a fixed gap. A
  * place never moves an object: it is free, or the frame grows into free space (`hold`). The estimate only orders the
  * candidates; the caller draws each one in full and compares the drawings. At level 2 the neighbours of a place can
- * shift, and a place with less motion comes first. `was` is the old centre of a released object. */
-export function spotsFor(stage: Stage, unit: Unit, far: readonly Far[], unitSize: number, limit: number, outward: boolean, was?: Point): { spots: Spot[]; refused: string[] } {
+ * shift, and a place with less motion comes first. `was` is the old centre of a released object. With `left`, the old
+ * centres of the objects that are not in the frame now, an object without a place looks at all free room of its frame. */
+export function spotsFor(stage: Stage, unit: Unit, far: readonly Far[], unitSize: number, limit: number, outward: boolean, was: Point | undefined, left?: readonly Point[]): { spots: Spot[]; refused: string[] } {
   const { net } = stage, parent = unit.root.parent, frame = parent === undefined ? undefined : stage.bodies.get(parent);
   const siblings = membersOf(stage, parent), refused = new Map<string, number>();
   const start = far.length ? { x: far.reduce((n, f) => n + f.at.x, 0) / far.length, y: far.reduce((n, f) => n + f.at.y, 0) / far.length }
@@ -128,10 +129,18 @@ export function spotsFor(stage: Stage, unit: Unit, far: readonly Far[], unitSize
   const everything = hull([...stage.bodies.values()]), area = (r: Rect) => r.w * r.h;
   const found: { at: Point; box: Rect; change: Change; score: number; fault: number }[] = [], tried = new Set<string>();
   const usual = siblings.map(b => ({ b, row: usualGap(b, siblings.filter(o => o !== b), true), column: usualGap(b, siblings.filter(o => o !== b), false) }));
-  GAPS.forEach((gap, level) => {
+  /** Collect the free places at each line of the members and the far ends. `free`: at the lines of the free room in the frame
+   * too, which are its inner edges and the middles of the objects that left. */
+  const look = (free: boolean) => GAPS.forEach((gap, level) => {
     const xs = new Set<number>(was ? [start.x, was.x] : [start.x]), ys = new Set<number>(was ? [start.y, was.y] : [start.y]);
     for (const f of far) { xs.add(f.at.x); ys.add(f.at.y); }
     for (const b of mates) ys.add(center(b).y);
+    if (free) for (const p of left!) { xs.add(p.x); ys.add(p.y); }
+    if (free && frame) for (const s of sizes) {
+      xs.add(frame.x + INNER + s.left + s.w / 2); xs.add(right(frame) - INNER - s.right - s.w / 2);
+      for (const y of [frame.y + INNER, bottom(frame.titleBox) + 4]) ys.add(y + s.top + s.h / 2);
+      for (const y of [bottom(frame) - INNER, frame.titleBox.y - 4]) ys.add(y - s.bottom - s.h / 2);
+    }
     if (frame) { xs.add(center(frame).x); ys.add(center(frame).y); }
     for (const { b, box } of around) {
       xs.add(center(b).x); ys.add(center(b).y);
@@ -154,15 +163,15 @@ export function spotsFor(stage: Stage, unit: Unit, far: readonly Far[], unitSize
       if (tried.has(key)) continue;
       const s = sizeAt({ x, y }), body = { x: x - s.w / 2, y: y - s.h / 2, w: s.w, h: s.h };
       const box = { x: body.x - s.left, y: body.y - s.top, w: s.w + s.left + s.right, h: s.h + s.top + s.bottom };
-      const free = rooms(stage, parent, box, gap);
-      if (typeof free === 'string') { refused.set(free, (refused.get(free) ?? 0) + 1); continue; }
+      const room = rooms(stage, parent, box, gap);
+      if (typeof room === 'string') { refused.set(room, (refused.get(room) ?? 0) + 1); continue; }
       tried.add(key);
-      for (const change of free) {
+      for (const change of room) {
       const grown = hull([everything, box, ...change.bodies]);
       const { nodes, way } = motion(stage, change);
       // A released object leaves its old place only for a better one.
-      const left = was ? Math.hypot(x - was.x, y - was.y) : 0;
-      let score = nodes + (way + left) / unitSize + (left > LINE ? 1 : 0) + 0.5 * level + 3 * Math.log(area(grown) / area(everything));
+      const off = was ? Math.hypot(x - was.x, y - was.y) : 0;
+      let score = nodes + (way + off) / unitSize + (off > LINE ? 1 : 0) + 0.5 * level + 3 * Math.log(area(grown) / area(everything));
       for (const next of change.bodies) {
         const was = stage.bodies.get(next.id)!;
         score += 0.5 * Math.log(area(next) / area(was));
@@ -185,6 +194,9 @@ export function spotsFor(stage: Stage, unit: Unit, far: readonly Far[], unitSize
       }
     }
   });
+  look(false);
+  // Nothing beside the members. The frame can still have room that no member points to.
+  if (!found.length && left) look(true);
   found.sort((a, b) => a.score - b.score || a.at.x - b.at.x || a.at.y - b.at.y);
   const spots: Spot[] = [], taken: Point[] = [];
   // Half of the places can stand out of line, so that a place in line always takes part when there is one.
@@ -221,8 +233,8 @@ export function violation(stage: Stage): string | undefined {
   return net.relations && placementErrors(net.relations, { items: [...bodies.values()], pins: [...pins.values()] }).find(isViolation);
 }
 
-/** The items of the requirements that the standing boxes break. */
-export function violated({ net, bodies, pins }: Stage): Set<string> {
+/** Each requirement that the boxes break, with its items. */
+export function violations({ net, bodies, pins }: Stage): { ids: readonly string[]; error: string }[] {
   const { relations } = net, scene = { items: [...bodies.values()], pins: [...pins.values()] };
-  return new Set(relations?.requirements.filter(r => placementErrors({ ...relations, requirements: [r] }, scene).some(isViolation)).flatMap(r => r.ids));
+  return relations?.requirements.flatMap(r => { const error = placementErrors({ ...relations, requirements: [r] }, scene).find(isViolation); return error ? [{ ids: r.ids, error }] : []; }) ?? [];
 }
