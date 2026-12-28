@@ -1,26 +1,11 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { autoLayout, makeNetwork, evaluate, parseTopology, renderAutoDrawio, renderAutoSvg, restoreAutoLayout, saveAutoLayout } from '../src/index.js';
+import { autoLayout, autoLayoutParallel, IncrementalLayoutError, makeNetwork, evaluate, parseTopology, renderAutoDrawio, renderAutoSvg, restoreAutoLayout, saveAutoLayout, stringifyInput } from '../src/index.js';
+import { layoutIncrement } from '../src/auto/incremental/index.js';
+import { orderForSearch } from '../src/auto/order.js';
 import type { Drawing } from '../src/auto/types.js';
 
-const BEFORE = `
-portograph: 3
-groups:
-  fabric: {label: Fabric}
-  access: {label: Access}
-nodes:
-  a: {group: fabric, ports: [p1, p2, p3]}
-  b: {group: fabric, ports: [p1, p2, p3]}
-  x: {group: access, ports: [left, right]}
-  y: {group: access, ports: [left, right]}
-placement:
-  - {sameRow: [a, b]}
-  - {above: [fabric, access]}
-links:
-  - [a.p1, x.left, {id: ax}]
-  - [b.p1, x.right, {id: bx}]
-  - [a.p2, y.left, {id: ay}]
-  - [b.p2, y.right, {id: by}]
-`;
+const BEFORE = readFileSync('goldens/synthetic/an-edit-keeps-the-devices-that-it-does-not-touch.yaml', 'utf8');
 const AFTER = BEFORE.replace('placement:', '  z: {group: access, ports: [left, right]}\nplacement:')
   + '  - [a.p3, z.left, {id: az}]\n  - [b.p3, z.right, {id: bz}]\n';
 
@@ -39,6 +24,10 @@ const layout = (yaml: string, previous?: string) => {
 const body = (d: Drawing, id: string) => d.items.find(b => b.id === id)!;
 const pin = (d: Drawing, id: string) => d.pins.find(p => p.id === id)!;
 const wire = (d: Drawing, id: string) => d.links.find(w => w.id === id)!;
+const box = ({ x, y, w, h }: { x: number; y: number; w: number; h: number }) => ({ x, y, w, h });
+const byId = <T extends { id: string }>(list: readonly T[]) => [...list].sort((a, b) => a.id < b.id ? -1 : 1);
+/** All boxes, seats and routes, without the order of the lists. */
+const geometry = (d: Drawing) => ({ canvas: d.canvas, items: byId(d.items).map(b => [b.id, box(b)]), pins: byId(d.pins).map(p => [p.id, p.side, box(p)]), links: byId(d.links).map(w => [w.id, w.points]) });
 const centre = (r: { x: number; y: number; w: number; h: number }) => ({ x: r.x + r.w / 2, y: r.y + r.h / 2 });
 
 describe('incremental layout, example of issue 46', () => {
@@ -56,5 +45,230 @@ describe('incremental layout, example of issue 46', () => {
       const { side, x, y } = pin(before.drawing, id);
       expect(pin(after.drawing, id), id).toMatchObject({ side, x, y });
     }
+    // The new device stands in the row of its group.
+    expect(centre(body(after.drawing, 'z')).y).toBe(centre(body(after.drawing, 'x')).y);
+  });
+
+  it('names each exception with its cause', () => {
+    const { report } = after;
+    expect(report).toMatchObject({ added: { nodes: ['z'], groups: [], links: ['az', 'bz'] }, movedNodes: [], unreliable: [] });
+    expect(report?.removed).toEqual({ nodes: [], groups: [], ports: [], links: [] });
+    expect(report?.reroutedLinks).toEqual([{ id: 'az', cause: 'new' }, { id: 'bz', cause: 'new' }]);
+    for (const p of report!.movedPorts) expect([p.id, p.cause]).toEqual([expect.stringMatching(/^[ab]\.p3$/), 'spare']);
+  });
+
+  it('leaves the gap of a device that goes again', () => {
+    const again = layout(BEFORE, after.saved);
+    for (const id of ['a', 'b', 'x', 'y', 'fabric', 'access']) expect(box(body(again.drawing, id)), id).toEqual(box(body(after.drawing, id)));
+    for (const w of again.drawing.links) expect(w.points, w.id).toEqual(wire(after.drawing, w.id).points);
+    expect(again.report).toMatchObject({ level: 1, movedNodes: [], resized: [], movedPorts: [], reroutedLinks: [], removed: { nodes: ['z'], links: ['az', 'bz'] } });
+  });
+
+  it('gives the same bytes for the same topology, the same edit and another order of the keys', () => {
+    const same = layout(AFTER, after.saved);
+    expect(same.saved).toBe(after.saved);
+    expect(same.report).toMatchObject({ level: 0, reroutedLinks: [], movedNodes: [], added: { nodes: [], links: [] } });
+    expect(layout(AFTER, before.saved).saved).toBe(after.saved);
+    const flipped = parseTopology(AFTER), turned = <T>(o: Record<string, T>) => Object.fromEntries(Object.entries(o).reverse());
+    flipped.nodes = turned(flipped.nodes); flipped.groups = turned(flipped.groups);
+    const other = layout(stringifyInput(flipped), before.saved);
+    expect(geometry(other.drawing)).toEqual(geometry(after.drawing));
+  });
+
+  it('does not drift in a chain of edits', () => {
+    let saved = before.saved;
+    for (let round = 0; round < 3; round++) for (const yaml of [AFTER, BEFORE]) {
+      const next = layout(yaml, saved);
+      for (const id of ['a', 'b', 'x', 'y']) expect(centre(body(next.drawing, id)), id).toEqual(centre(body(before.drawing, id)));
+      for (const id of ['ax', 'bx', 'ay', 'by']) expect(wire(next.drawing, id).points, id).toEqual(wire(before.drawing, id).points);
+      expect(next.report?.resized.length === 0 || round === 0).toBe(true);
+      saved = next.saved;
+    }
+  });
+});
+
+const HUB = `
+portograph: 3
+nodes:
+  core: {label: Core}
+  edge: {label: Edge}
+  s1: {}
+  s2: {}
+  s3: {}
+links:
+  - [core, s1, {id: c1, label: ten}]
+  - [core, s2, {id: c2, label: ten}]
+  - [core, s3, {id: c3, label: ten}]
+  - [edge, s1, {id: e1}]
+  - [edge, s3, {id: e3}]
+`;
+
+describe('incremental layout, each kind of edit', () => {
+  const base = layout(HUB);
+  const stands = (next: Drawing, ids: string[], old = base.drawing) => { for (const id of ids) expect(centre(body(next, id)), id).toEqual(centre(body(old, id))); };
+
+  it('keeps the rest when a hub goes', () => {
+    const next = layout(HUB.replace(/ {2}core.*\n/, '').replace(/ {2}- \[core.*\n/g, ''), base.saved);
+    stands(next.drawing, ['edge', 's1', 's2', 's3']);
+    for (const id of ['e1', 'e3']) expect(wire(next.drawing, id).points).toEqual(wire(base.drawing, id).points);
+    expect(next.report).toMatchObject({ removed: { nodes: ['core'], links: ['c1', 'c2', 'c3'] }, reroutedLinks: [] });
+  });
+
+  it('keeps the places when a link changes its direction', () => {
+    const next = layout(HUB.replace('[edge, s1, {id: e1}]', '[s1, edge, {id: e1}]'), base.saved);
+    stands(next.drawing, ['core', 'edge', 's1', 's2', 's3']);
+    expect(wire(next.drawing, 'e1')).toMatchObject({ from: expect.stringContaining('s1'), to: expect.stringContaining('edge') });
+    expect(next.report!.reroutedLinks.filter(l => l.id !== 'e1')).toEqual([]);
+  });
+
+  it('keeps the labels of old links and gives a new link its label', () => {
+    const next = layout(HUB + '  - [edge, s2, {id: e2, label: one}]\n', base.saved);
+    stands(next.drawing, ['core', 'edge', 's1', 's2', 's3']);
+    for (const id of ['c1', 'c2', 'c3']) expect(wire(next.drawing, id).labelBox, id).toEqual(wire(base.drawing, id).labelBox);
+    expect(wire(next.drawing, 'e2').labelBox).toBeDefined();
+  });
+
+  it('changes only the label when a link gets another text', () => {
+    const next = layout(HUB.replace('{id: c2, label: ten}', '{id: c2, label: forty}'), base.saved);
+    stands(next.drawing, ['core', 'edge', 's1', 's2', 's3']);
+    expect(next.report!.reroutedLinks.filter(l => l.id !== 'c2')).toEqual([]);
+  });
+
+  it('reports level 0 for new content in the old boxes', () => {
+    const next = layout(HUB.replace('{id: e1}', '{id: e1, line: dashed}').replace('[edge, s1, {id: e1, line: dashed}]', '[edge, s1, {id: e1, class: wan}]').replace('nodes:', 'classes: {wan: {line: dashed}}\nnodes:'), base.saved);
+    expect(next.report).toMatchObject({ level: 0, reroutedLinks: [], movedNodes: [] });
+  });
+
+  it('keeps the places of a node with another parent and of the groups', () => {
+    const next = layout(AFTER.replace('  y: {group: access,', '  y: {'), layout(AFTER).saved);
+    expect(next.drawing.items.find(b => b.id === 'y')!.parent).toBeUndefined();
+    for (const id of ['a', 'b', 'x', 'z']) expect(next.report!.movedNodes.map(m => m.id)).not.toContain(id);
+  });
+
+  it('keeps the ports of a group', () => {
+    const yaml = `
+portograph: 3
+groups:
+  site: {label: Site, ports: [in, out]}
+nodes:
+  r1: {group: site}
+  r2: {group: site}
+  isp: {}
+links:
+  - [isp, site.in, {id: up}]
+  - [r1, r2, {id: core}]
+  - [r1, site.in, {id: r1in}]
+`;
+    const old = layout(yaml), next = layout(yaml.replace('  isp: {}', '  isp: {}\n  isp2: {}') + '  - [isp2, site.out, {id: up2}]\n', old.saved);
+    stands(next.drawing, ['isp', 'r1', 'r2'], old.drawing);
+    expect(box(pin(next.drawing, 'site.in'))).toEqual(box(pin(old.drawing, 'site.in')));
+    expect(wire(next.drawing, 'up').points).toEqual(wire(old.drawing, 'up').points);
+  });
+
+  it('obeys a relation of the new object, and refuses one that the standing objects break', () => {
+    const row = '\nplacement:\n  - {sameRow: [s1, s4]}\n', more = HUB.replace('  s3: {}', '  s3: {}\n  s4: {}') + '  - [core, s4, {id: c4}]\n';
+    const next = layout(more + row, base.saved);
+    stands(next.drawing, ['core', 'edge', 's1', 's2', 's3']);
+    expect(Math.abs(centre(body(next.drawing, 's4')).y - centre(body(next.drawing, 's1')).y)).toBeLessThan(1);
+    const rows = body(base.drawing, 'core').y < body(base.drawing, 's1').y ? '[s1, core]' : '[core, s1]';
+    expect(() => layout(HUB + `\nplacement:\n  - {above: ${rows}}\n`, base.saved)).toThrow(IncrementalLayoutError);
+  });
+});
+
+/** A group with a neighbour on each side: it cannot grow. */
+const FULL = `
+portograph: 3
+groups:
+  north: {label: North}
+  west: {label: West}
+  middle: {label: Middle}
+  east: {label: East}
+  south: {label: South}
+nodes:
+  n1: {group: north}
+  n2: {group: north}
+  n3: {group: north}
+  w: {group: west}
+  m: {group: middle}
+  e: {group: east}
+  s1: {group: south}
+  s2: {group: south}
+  s3: {group: south}
+placement:
+  - {sameRow: [n1, n2, n3]}
+  - {sameRow: [w, m, e]}
+  - {sameRow: [s1, s2, s3]}
+  - {above: [north, middle]}
+  - {above: [middle, south]}
+links:
+  - [n1, w]
+  - [n2, m]
+  - [n3, e]
+  - [w, s1]
+  - [m, s2]
+  - [e, s3]
+  - [w, m]
+  - [m, e]
+`;
+const FULLER = FULL.replace('  m: {group: middle}', '  m: {group: middle}\n  extra: {group: middle}') + '  - [m, extra]\n';
+
+describe('incremental layout without a drawing', () => {
+  const before = layout(FULL), doc = parseTopology(FULLER);
+  const failure = () => {
+    try { autoLayout(doc, { previous: before.saved, incremental: true }); } catch (error) { return error as IncrementalLayoutError; }
+    throw new Error('no failure');
+  };
+
+  it('ends with the reasons when a group has no free space', () => {
+    const error = failure();
+    expect(error).toBeInstanceOf(IncrementalLayoutError);
+    expect(error).toMatchObject({ name: 'IncrementalLayoutError', code: 'INCREMENTAL_FAILED' });
+    expect(error.reasons.length).toBeGreaterThan(0);
+    for (const reason of error.reasons) expect(reason).toMatch(/^No free place for node extra in group middle: /);
+    expect(error.message).not.toContain('..');
+    expect(new IncrementalLayoutError(['One.', 'Two']).message).toContain('One; Two. Permit');
+  });
+
+  it('makes the ordinary layout only with allowFull, and says why', async () => {
+    const ordinary = saveAutoLayout(doc, autoLayout(doc, { previous: before.saved }).recommended.drawing);
+    const search = autoLayout(doc, { previous: before.saved, incremental: { allowFull: true } });
+    expect(saveAutoLayout(doc, search.recommended.drawing)).toBe(ordinary);
+    expect(search.incremental).toMatchObject({ level: 'full', fallback: failure().reasons, added: { nodes: ['extra'] } });
+    await expect(autoLayoutParallel(doc, { previous: before.saved, incremental: {} })).rejects.toThrow(IncrementalLayoutError);
+  });
+
+  it('needs a previous layout', () => {
+    expect(() => autoLayout(doc, { incremental: true })).toThrow('An incremental layout needs the previous layout');
+  });
+
+  it('gives released objects another place and keeps the others', () => {
+    const old = layout(BEFORE), net = orderForSearch(makeNetwork(parseTopology(AFTER))), was = structuredClone(old.drawing);
+    const { candidate, report } = layoutIncrement(net, old.drawing, new Set(['y']));
+    expect(evaluate(net, candidate.drawing).errors).toEqual([]);
+    for (const id of ['a', 'b', 'x']) expect(centre(body(candidate.drawing, id)), id).toEqual(centre(body(old.drawing, id)));
+    for (const { id, cause } of report.reroutedLinks) expect([id, cause]).toEqual([id, id.endsWith('z') ? 'new' : 'relaxed']);
+    // The trials change no part of the previous drawing.
+    expect(old.drawing).toEqual(was);
+  });
+});
+
+describe('incremental layout, names that prove no identity', () => {
+  it('names repeated ports whose count changed and does not reuse their places', () => {
+    const yaml = `
+portograph: 3
+nodes:
+  hub: {ports: [lan, lan, wan]}
+  p: {}
+  q: {}
+  up: {}
+links:
+  - [{node: hub, port: lan, ordinal: 1}, p, {id: l1}]
+  - [{node: hub, port: lan, ordinal: 2}, q, {id: l2}]
+  - [hub.wan, up, {id: l3}]
+`;
+    const old = layout(yaml), next = layout(yaml.replace('[lan, lan, wan]', '[lan, lan, lan, wan]'), old.saved);
+    expect(next.report!.unreliable.length).toBeGreaterThan(0);
+    for (const id of ['hub', 'p', 'q', 'up']) expect(centre(body(next.drawing, id)), id).toEqual(centre(body(old.drawing, id)));
+    expect(wire(next.drawing, 'l3').points).toEqual(wire(old.drawing, 'l3').points);
   });
 });

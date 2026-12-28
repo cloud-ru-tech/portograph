@@ -43,7 +43,8 @@ function wrap(stage: Stage, group: Item, pad: number): Body {
   return { ...group, ...box, titleBox: { x: box.x + (box.w - w) / 2, y: low ? bottom(box) - h - 6 : box.y + 6, w, h } };
 }
 
-export function keepPrevious(net: Network, old: Drawing, match: Match): Kept {
+/** The standing part of `old`. An item in `released` gives up its place, with everything in it. */
+export function keepPrevious(net: Network, old: Drawing, match: Match, released: ReadonlySet<string>): Kept {
   const refused: string[] = [], loose: Kept['loose'] = [], links = new Map<string, LinkCause>(), ports = new Map<string, PortCause>();
   let changed = false;
   let stage: Stage = { net, bodies: new Map(), pins: new Map(), wires: [] };
@@ -70,6 +71,7 @@ export function keepPrevious(net: Network, old: Drawing, match: Match): Kept {
     stage = { ...stage, bodies: new Map([...stage.bodies].filter(([b]) => !gone.has(b))), pins: new Map([...stage.pins].filter(([, p]) => !gone.has(p.owner))) };
     changed = true;
   };
+  for (const item of items) if (released.has(item.id) && stage.bodies.has(item.id)) drop(item.id);
   const wrapped = [...items].reverse().filter(b => b.kind === 'group' && !stage.bodies.has(b.id));
   for (const group of wrapped) if (membersOf(stage, group.id).length) {
     // The smaller pad only where the wider frame meets a neighbour.
@@ -126,13 +128,16 @@ export function keepPrevious(net: Network, old: Drawing, match: Match): Kept {
   const free = new Set(loose.map(l => l.pin.id));
   stage = { ...stage, pins: new Map([...stage.pins].filter(([id]) => !free.has(id))) };
 
-  const wires: Wire[] = [];
+  const wires: Wire[] = [], owner = new Map(net.pins.map(p => [p.id, p.owner]));
+  const parents = (id: string): string[] => { const up = parentOf.get(id); return [id, ...(up === undefined ? [] : parents(up))]; };
+  const relaxed = (id: string) => released.size > 0 && parents(owner.get(id)!).some(b => released.has(b));
+  const known = new Set([...old.links.map(w => w.id), ...old.items.flatMap(b => b.mesh?.map(([id]) => id) ?? [])]);
   for (const link of net.links) {
     const was = match.links.get(link.id), a = stage.pins.get(link.from), b = stage.pins.get(link.to);
-    if (!was) { links.set(link.id, match.former.has(link.id) || match.unreliable.some(u => u.id === link.id) || old.links.some(w => w.id === link.id) ? 'edited' : 'new'); changed = true; continue; }
+    if (!was) { links.set(link.id, match.former.has(link.id) || known.has(link.id) ? 'edited' : 'new'); changed = true; continue; }
     const from = match.pins.get(link.from)!, to = match.pins.get(link.to)!;
     const still = (p: Terminal | undefined, q: Terminal) => p && p.side === q.side && Math.abs(center(p).x - center(q).x) < eps && Math.abs(center(p).y - center(q).y) < eps;
-    if (!still(a, from) || !still(b, to)) { links.set(link.id, 'edited'); changed = true; continue; }
+    if (!still(a, from) || !still(b, to)) { links.set(link.id, relaxed(link.from) || relaxed(link.to) ? 'relaxed' : 'edited'); changed = true; continue; }
     // A port that is shared now has no outer end: the link starts at the middle of the port again.
     const centred = was.outerEnds && !((was.outerEnds === 'to' || takesOuterEnd(a!)) && (was.outerEnds === 'from' || takesOuterEnd(b!)));
     if (centred) { links.set(link.id, 'edited'); changed = true; }

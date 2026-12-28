@@ -1,7 +1,7 @@
 import { nearestSlot } from '../direct.js';
 import { enters } from '../box.js';
-import { center, sizeOnFace } from '../place.js';
-import { expand } from '../routing/labels.js';
+import { center, seatedName, sizeOnFace } from '../place.js';
+import { expand, overlaps } from '../routing/labels.js';
 import { apply, bottom, GAPS, hold, holds, meets, membersOf, outline, pinsOf, right, stretch, type Change, type Stage } from './stage.js';
 import type { Body, Face, Pin, Point, Rect, Terminal } from '../types.js';
 
@@ -37,7 +37,8 @@ function slot(stage: Stage, body: Body, pin: Pin, side: Face, size: { w: number;
     if (c < to && d > from) blocked.push([a - gap - half, b + gap + half]);
   };
   for (const p of pinsOf(stage, body.id)) if (p.id !== pin.id) block(p, gapOf(p, pin), low, high);
-  if (body.title.text) block(body.titleBox, 3, low, high);
+  // The name of a node gives way to its ports (`named`). A frame title and a bus name hold their place.
+  if (body.title.text && body.kind !== 'node') block(body.titleBox, 3, low, high);
   const lane = Math.min(0, flat ? out.y : out.x) * reach, ahead = Math.max(0, flat ? out.y : out.x) * reach;
   const others = [...membersOf(stage, body.parent).filter(b => b.id !== body.id), ...(body.kind === 'group' ? membersOf(stage, body.id) : [])];
   for (const b of others) {
@@ -73,8 +74,11 @@ export function seatOptions(stage: Stage, body: Body, pin: Pin, aims: readonly A
   const mean = (axis: 'x' | 'y') => aims.length ? aims.reduce((n, a) => n + a.at[axis], 0) / aims.length : old ? center(old)[axis] : middle[axis];
   const add = (from: Stage, host: Body, side: Face, size: ReturnType<typeof sizeOnFace>, at: number, change: Change, extra: number) => {
     const { textRotation: _turned, ...plain } = pin as Terminal;
-    const seat: Terminal = { ...plain, ...size, side, ...boxAt(host, side, size, at) };
-    found.push({ ...change, seat, cost: strain(from, host, center(seat), side, aims, unit) + extra });
+    const seat: Terminal = { ...plain, ...size, side, ...boxAt(host, side, size, at) }, named = nameRoom(from, host, seat);
+    if (!named) return;
+    const grown = named.bodies.find(b => b.id === host.id) ?? host, more = grown.w - host.w + grown.h - host.h;
+    found.push({ bodies: [...change.bodies, ...named.bodies], pins: [...change.pins, ...named.pins], seat: named.seat,
+      cost: strain(from, grown, center(named.seat), side, aims, unit) + extra + (more ? 0.5 * unit + more : 0) });
   };
   if (old) {
     const size = sizeOnFace(pin, old.side, old.textRotation === -90), at = row(old.side) ? center(old).x : center(old).y;
@@ -99,12 +103,47 @@ export function seatOptions(stage: Stage, body: Body, pin: Pin, aims: readonly A
   return found.map((option, i) => ({ option, i })).sort((a, b) => a.option.cost - b.option.cost || a.i - b.i).map(({ option }) => option);
 }
 
+/** `seat` moved along its face to the level of its one far end, when the place is free: the link gets straight. The two
+ * ends of a new link take their seats one after the other, so the first one follows the second. */
+export function inLine(stage: Stage, body: Body, seat: Terminal, { at, inward }: Aim): Terminal | undefined {
+  const flat = row(seat.side), n = normal[seat.side], from = center(seat), axis = flat ? 'x' : 'y';
+  if ((inward ? -1 : 1) * ((at.x - from.x) * n.x + (at.y - from.y) * n.y) <= 0) return;
+  const fit = slot(stage, body, seat, seat.side, seat, at[axis]);
+  return fit.at === at[axis] && at[axis] !== from[axis] ? { ...seat, [axis]: at[axis] - seat[flat ? 'w' : 'h'] / 2 } : undefined;
+}
+
+/** The node with room for its name beside the new `seat`: the name moves between the ports, and the box grows about its
+ * centre when that is not enough. Undefined when a linked port on a side that would move holds the box. */
+function nameRoom(stage: Stage, body: Body, seat: Terminal): (Change & { seat: Terminal }) | undefined {
+  if (body.kind !== 'node' || !body.title.text || !overlaps(expand(body.titleBox, 2), seat)) return { bodies: [], pins: [], seat };
+  const pins = [...pinsOf(stage, body.id).filter(p => p.id !== seat.id), seat];
+  const deep = (side: Face) => pins.reduce((n, p) => p.side === side ? Math.max(n, Math.ceil((row(side) ? p.h : p.w) / 2)) : n, 0);
+  const wide = Math.max(0, Math.ceil((deep('W') + deep('E') + body.title.w + 6 - body.w) / 2)), high = Math.max(0, Math.ceil((deep('N') + deep('S') + body.title.h + 4 - body.h) / 2));
+  const change = widen(stage, body, { W: wide, E: wide, N: high, S: high }, seat.id);
+  if (!change) return;
+  const out = normal[seat.side], moved = { ...seat, x: seat.x + out.x * wide, y: seat.y + out.y * high };
+  const next = apply(stage, change), host = next.bodies.get(body.id)!, all = [...pinsOf(next, body.id).filter(p => p.id !== seat.id), moved];
+  const titleBox = seatedName(host, all);
+  if (all.some(p => overlaps(p, titleBox)) || !holds(host, titleBox)) return;
+  return { bodies: [...change.bodies.filter(b => b.id !== body.id), { ...host, titleBox }], pins: change.pins, seat: moved };
+}
+
+/** A node with its sides moved outward and the frames that hold it, or undefined when a linked port on such a side, a
+ * neighbour or a frame prevents it. */
+function widen(stage: Stage, body: Body, by: Record<Face, number>, self: string): Change | undefined {
+  if (!by.W && !by.E && !by.N && !by.S) return { bodies: [], pins: [] };
+  if (pinsOf(stage, body.id).some(p => p.id !== self && p.active && by[p.side])) return;
+  const change = stretch(stage, body, by), next = apply(stage, change), box = outline(next, change.bodies[0]!), gap = GAPS.at(-1)!;
+  if (meets(next, body.parent, box, gap, body.id)) return;
+  const frames = hold(next, body.parent, box, gap);
+  return typeof frames === 'string' ? undefined : { bodies: [...change.bodies, ...frames.bodies], pins: [...change.pins, ...frames.pins] };
+}
+
 /** A node that grows on both sides of its centre until the face has a slot, or undefined. A linked port on a side that
  * would move holds the node: linked ports stay. */
 function grow(stage: Stage, body: Body, pin: Pin, side: Face, size: { w: number; h: number }, { blocked, first, last }: Fit): Change | undefined {
   if (body.kind === 'group') return;
-  const flat = row(side), half = (flat ? size.w : size.h) / 2, sides = flat ? ['W', 'E'] as const : ['N', 'S'] as const;
-  if (pinsOf(stage, body.id).some(p => p.id !== pin.id && p.active && sides.some(s => s === p.side))) return;
+  const flat = row(side), half = (flat ? size.w : size.h) / 2;
   const [lo, hi] = flat ? [body.x, right(body)] : [body.y, bottom(body)];
   // The slot before the first blocked stretch or after the last one: the shorter growth, on both sides.
   const within = blocked.filter(([a, b]) => b > first - half && a < last + half);
@@ -112,10 +151,5 @@ function grow(stage: Stage, body: Body, pin: Pin, side: Face, size: { w: number;
   const low = lo - (before - half - CORNER), high = after + half + CORNER - hi;
   const by = Math.ceil(Math.max(0, body.mesh ? high : Math.min(low, high)));
   if (!by) return;
-  const change = stretch(stage, body, flat ? { W: by, E: by } : { N: by, S: by });
-  const next = apply(stage, change), box = outline(next, change.bodies[0]!);
-  const gap = GAPS.at(-1)!;
-  if (meets(next, body.parent, box, gap, body.id)) return;
-  const frames = hold(next, body.parent, box, gap);
-  return typeof frames === 'string' ? undefined : { bodies: [...change.bodies, ...frames.bodies], pins: [...change.pins, ...frames.pins] };
+  return widen(stage, body, flat ? { W: by, E: by, N: 0, S: 0 } : { N: by, S: by, W: 0, E: 0 }, pin.id);
 }

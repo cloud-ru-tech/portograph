@@ -19,6 +19,8 @@ export function classTokens(text: string | undefined): string | undefined;
 export function drawioProblems(doc: Doc, xml: string, drawing?: Drawing): string[];
 export function shortHash(text: string): string;
 export interface Measured { status: 'ok'; saved?: string; cells: Record<string, string>; problems: Record<string, string[]> }
+/** The checks of a finished layout of `doc`, such as an incremental one. */
+export function measureLayout(api: object, doc: Doc, search: object): Measured;
 export function measureSheet(api: object, text: string): Measured;
 export function row(file: string, cells: Record<string, string>): string;
 export interface FileResult { file: string; status: string; line?: string; problems?: Record<string, string[]>; error?: string; detail?: string; ms: number }

@@ -1,0 +1,20 @@
+# Expected: two rows, a and b above x and y, each of a and b with one spare port. When a third device z comes into the
+# lower group with a link to each spare port, an incremental layout keeps a, b, x, y, their links and their linked ports
+# in place, and z stands in the row of x and y (test/incremental.test.ts).
+portograph: 3
+groups:
+  fabric: {label: Fabric}
+  access: {label: Access}
+nodes:
+  a: {group: fabric, ports: [p1, p2, p3]}
+  b: {group: fabric, ports: [p1, p2, p3]}
+  x: {group: access, ports: [left, right]}
+  y: {group: access, ports: [left, right]}
+placement:
+  - {sameRow: [a, b]}
+  - {above: [fabric, access]}
+links:
+  - [a.p1, x.left, {id: ax}]
+  - [b.p1, x.right, {id: bx}]
+  - [a.p2, y.left, {id: ay}]
+  - [b.p2, y.right, {id: by}]

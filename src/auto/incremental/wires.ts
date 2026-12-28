@@ -24,8 +24,10 @@ import type { Body, Cable, Drawing, Point, Rect, Terminal, Wire } from '../types
 
 /** Counted work of the wires of one incremental layout. */
 export interface WireWork { wires: number; scans: number; exhausted: number }
-/** The site pairs that one search can look at. A search that ends here keeps the best wire that it has. */
-const SCANS = 600_000;
+/** The runs between two sites that one search can check: the search of a first route, and the search of a better one. A
+ * search that ends here keeps the best wire that it has. */
+const FIRST = 600_000;
+const EXACT = 150_000;
 /** The distances, in px, of a turn from the obstacle that it goes round. */
 const OFFSETS = [9, 22] as const;
 /** The lengths, in px, of a straight lead from the name box of a port to its first turn. */
@@ -68,12 +70,17 @@ export function drawWire(d: Drawing, cable: Cable, unit: number, work: WireWork,
     best = finish({ points, price }) ?? best;
   };
   for (const points of [...seeds, [center(a), center(b)]]) offer(points, priceOf(points, points.length === 2));
-  // A straight line with no crossing, no turn and no title on it cannot be improved.
+  // Every other route has a turn, so it costs at least one unit more than the straight line.
   const direct = Math.hypot(center(a).x - center(b).x, center(a).y - center(b).y);
-  if (best && best.price <= direct + 1e-6) return best.wire;
+  if (best && best.price <= direct + unit) return best.wire;
   for (const reach of [Math.max(5 * unit, direct / 2), Infinity]) {
-    const found = searchWire(d, scene, a, b, ends, inside, outside, foreign, step, unit, reach, best?.price ?? Infinity, work);
-    for (const points of found) offer(points, priceOf(points));
+    const search = searchWire(d, scene, a, b, ends, inside, outside, foreign, step, unit, reach);
+    // Any route bounds the search of the best one, so look for one fast when there is none.
+    for (const haste of best ? [1] : [3, 1]) {
+      const points = search(best?.price ?? Infinity, haste, work);
+      if (points) offer(points, priceOf(points));
+      else if (haste > 1) break;
+    }
     if (best) break;
   }
   return best?.wire;
@@ -137,9 +144,10 @@ export function labelRoom(d: Drawing, scene: DetourScene, own: readonly Point[])
   };
 }
 
-/** A shortest priced path over turning sites: round each obstacle, on the leads of the two ends, and where these lines meet. */
+/** A search of the shortest priced path over turning sites: round each obstacle, on the leads of the two ends, and where
+ * these lines meet. `bound` is the price of a known route. With `haste` above 1 the first route found is good enough. */
 function searchWire(d: Drawing, scene: DetourScene, a: Terminal, b: Terminal, ends: readonly [Terminal, Terminal], inside: readonly Body[],
-  outside: readonly Body[], foreign: readonly Body[], step: Step, unit: number, reach: number, bound: number, work: WireWork): Point[][] {
+  outside: readonly Body[], foreign: readonly Body[], step: Step, unit: number, reach: number) {
   const area = Number.isFinite(reach) ? expand(hull([a, b]), reach) : undefined;
   const sites: Point[] = [], extra: number[] = [], seen = new Set<string>();
   const add = (p: Point) => {
@@ -158,7 +166,13 @@ function searchWire(d: Drawing, scene: DetourScene, a: Terminal, b: Terminal, en
     return LEADS.map(k => edge.normal === 'x' ? { x: edge.depth + n.x * k, y: c.y } : { x: c.x, y: edge.depth + n.y * k });
   }) as [Point[], Point[]];
   for (const list of leads) list.forEach(add);
-  const solids = [...scene.blocks, ...scene.frames].filter(r => !area || overlaps(area, r));
+  // A node and its ports are one obstacle: the corners of each port would only repeat those of the node.
+  const held = new Map<string, Rect[]>();
+  for (const p of d.pins) if (scene.items.get(p.owner)!.kind !== 'group') held.set(p.owner, [...(held.get(p.owner) ?? []), p]);
+  const solids = [
+    ...d.items.map(b => b.kind === 'group' ? b : hull([b, ...(held.get(b.id) ?? [])])), ...scene.frames.map(f => f.titleBox), ...(d.titleBox ? [d.titleBox] : []),
+    ...d.pins.filter(p => scene.items.get(p.owner)!.kind === 'group'), ...d.links.flatMap(w => w.labelBox ?? []),
+  ].filter(r => !area || overlaps(area, r));
   for (const p of leads[0]) for (const q of leads[1]) { add({ x: p.x, y: q.y }); add({ x: q.x, y: p.y }); }
   for (const r of solids) for (const gap of OFFSETS) {
     const box = expand(r, gap), xs = [box.x, box.x + box.w], ys = [box.y, box.y + box.h];
@@ -174,34 +188,42 @@ function searchWire(d: Drawing, scene: DetourScene, a: Terminal, b: Terminal, en
   }) as [Point[], Point[]];
   // 0 is the start, 1 the end, then the lanes of the start, the lanes of the end and the sites.
   const points = [center(a), center(b), ...lanes[0], ...lanes[1], ...sites], first = 2 + lanes[0].length, second = first + lanes[1].length;
-  const goal = points[1]!, cost = new Float64Array(points.length).fill(Infinity), prev = new Int32Array(points.length).fill(-1), closed = new Uint8Array(points.length);
-  const rest = points.map(p => Math.hypot(p.x - goal.x, p.y - goal.y)), heap = new Heap();
-  cost[0] = 0;
-  heap.push(rest[0]!, 0);
-  let left = SCANS;
-  while (heap.size) {
-    const i = heap.pop();
-    if (closed[i]) continue;
-    closed[i] = 1;
-    if (i === 1) break;
-    if (cost[i]! + rest[i]! >= bound) break;
-    const p = points[i]!, atStart = i === 0 || i < first && i > 1, atEnd = i >= first && i < second;
-    for (let j = 1; j < points.length; j++) {
+  const goal = points[1]!, rest = points.map(p => Math.hypot(p.x - goal.x, p.y - goal.y));
+  const count = points.length;
+  // Most runs between two sites are blocked, and a check costs much more than a length. So a run waits in the queue with
+  // the price that it has on free ground, and the check comes only when that price is the least one.
+  return (bound: number, haste: number, work: WireWork): Point[] | undefined => {
+    const cost = new Float64Array(count).fill(Infinity), prev = new Int32Array(count).fill(-1), closed = new Uint8Array(count);
+    const heap = new Heap();
+    const limit = haste > 1 ? FIRST : EXACT;
+    let left = limit;
+    const open = (i: number) => {
+      closed[i] = 1;
+      const p = points[i]!, atStart = i === 0, atEnd = i >= first && i < second;
+      for (let j = 1; j < count; j++) {
+        if (closed[j] || (j > 1 && j < first && !atStart) || (atEnd && j !== 1)) continue;
+        const q = points[j]!, least = cost[i]! + Math.hypot(p.x - q.x, p.y - q.y) + (j < second ? 0 : extra[j - second]!);
+        if (least < cost[j]! && least + rest[j]! < bound) heap.push(least + haste * rest[j]!, i * count + j);
+      }
+    };
+    cost[0] = 0;
+    open(0);
+    while (heap.size && !closed[1]) {
+      const code = heap.pop();
+      // A negative entry is a site whose price is known.
+      if (code < 0) { if (!closed[-code]) open(-code); continue; }
+      const i = Math.floor(code / count), j = code % count;
       if (closed[j]) continue;
-      if (left-- <= 0) { work.exhausted++; work.scans += SCANS; return []; }
-      const startLane = j > 1 && j < first, endLane = j >= first && j < second;
-      if ((startLane && i !== 0) || (atEnd && j !== 1)) continue;
-      const q = points[j]!, turn = j === 1 || startLane || endLane ? 0 : extra[j - second]!, least = cost[i]! + Math.hypot(p.x - q.x, p.y - q.y) + turn;
-      if (least >= cost[j]! || least + rest[j]! >= bound) continue;
-      const price = cost[i]! + step(p, q, atStart, j === 1 || endLane) + turn;
-      if (price >= cost[j]!) continue;
+      if (left-- <= 0) { work.exhausted++; work.scans += limit; return; }
+      const price = cost[i]! + step(points[i]!, points[j]!, i === 0 || (i > 1 && i < first), j === 1 || (j >= first && j < second)) + (j < second ? 0 : extra[j - second]!);
+      if (price >= cost[j]! || price + rest[j]! >= bound) continue;
       cost[j] = price; prev[j] = i;
-      heap.push(price + rest[j]!, j);
+      heap.push(price + haste * rest[j]!, -j);
     }
-  }
-  work.scans += SCANS - left;
-  if (prev[1]! < 0) return [];
-  const path: Point[] = [];
-  for (let k = 1; k >= 0; k = prev[k]!) path.push(points[k]!);
-  return [path.reverse().filter((p, i, z) => i === 0 || i === z.length - 1 || isBend(z[i - 1]!, p, z[i + 1]!) || (i === 1 && a.fan) || (i === z.length - 2 && b.fan))];
+    work.scans += limit - left;
+    if (prev[1]! < 0) return;
+    const path: Point[] = [];
+    for (let k = 1; k >= 0; k = prev[k]!) path.push(points[k]!);
+    return path.reverse().filter((p, i, z) => i === 0 || i === z.length - 1 || isBend(z[i - 1]!, p, z[i + 1]!) || (i === 1 && a.fan) || (i === z.length - 2 && b.fan));
+  };
 }

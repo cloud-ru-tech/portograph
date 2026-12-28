@@ -91,6 +91,8 @@
     "corpus:run": "node scripts/ensure-build.mjs && node scripts/corpus.mjs",
     "sweep": "node scripts/with-lock.mjs sweep -- npm run sweep:run --silent --",
     "sweep:run": "node scripts/ensure-build.mjs && node scripts/sweep.mjs",
+    "edit-corpus": "node scripts/with-lock.mjs edit-corpus -- npm run edit-corpus:run --silent --",
+    "edit-corpus:run": "node scripts/ensure-build.mjs && node scripts/edit-corpus.mjs",
     "r3": "node scripts/with-lock.mjs r3 -- npm run r3:run --silent --",
     "r3:run": "node scripts/ensure-build.mjs && node scripts/r3.mjs",
     "gate:compare": "node scripts/gate-compare.mjs",

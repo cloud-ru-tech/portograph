@@ -76,6 +76,34 @@ function straighten(bodies: readonly Body[], pins: Terminal[], far: readonly Far
 
 export interface Spot extends Change { at: Point }
 
+/** Two centres in one line, in px (`level` of the direct lines). */
+const LINE = 1;
+/** The row or the column of `b` among `others`: the usual distance between its members, in px, from box to box. It is
+ * undefined for a line with one member, or when the members stand far apart and make no visible row. */
+export function usualGap(b: Rect, others: readonly Rect[], flat: boolean): number | undefined {
+  const [at, size, across, deep] = flat ? ['x', 'w', 'y', 'h'] as const : ['y', 'h', 'x', 'w'] as const;
+  const line = [b, ...others.filter(o => Math.abs(o[across] + o[deep] / 2 - b[across] - b[deep] / 2) < LINE)].sort((p, q) => p[at] - q[at]);
+  const gaps = line.slice(1).map((o, i) => o[at] - line[i]![at] - line[i]![size]).filter(g => g >= GAPS.at(-1)! && g <= 4 * GAPS[0]).sort((p, q) => p - q);
+  return gaps[Math.floor((gaps.length - 1) / 2)];
+}
+
+/** How a new box stands among the members of its frame: 0 in a row or a column at the usual gap of that line, 1 in line
+ * at another gap, 2 out of every line. */
+export function lineFault(box: Rect, others: readonly Rect[]): 0 | 1 | 2 {
+  if (!others.length) return 0;
+  let fault: 0 | 1 | 2 = 2;
+  for (const flat of [true, false]) {
+    const [at, size, across, deep] = flat ? ['x', 'w', 'y', 'h'] as const : ['y', 'h', 'x', 'w'] as const;
+    const line = others.filter(o => Math.abs(o[across] + o[deep] / 2 - box[across] - box[deep] / 2) < LINE);
+    if (!line.length) continue;
+    const near = line.map(o => ({ o, gap: Math.max(o[at] - box[at] - box[size], box[at] - o[at] - o[size]) })).sort((p, q) => p.gap - q.gap)[0]!;
+    const usual = usualGap(near.o, line, flat);
+    if (usual === undefined || Math.abs(near.gap - usual) < 2 * LINE) return 0;
+    fault = 1;
+  }
+  return fault;
+}
+
 /** The best places for a unit in its parent, for the whole-drawing comparison, and why other places were refused.
  *
  * The candidates stand in line with the far ends and with the members of the frame, or beside them at a fixed gap. A
@@ -97,7 +125,8 @@ export function spotsFor(stage: Stage, unit: Unit, far: readonly Far[], unitSize
   const mates = (net.relations?.statements ?? []).filter(s => s.ids.includes(unit.root.id)).flatMap(s => s.ids.flatMap(id => stage.bodies.get(id) ?? []));
   const around = siblings.map(b => ({ b, box: outline(stage, b) }));
   const everything = hull([...stage.bodies.values()]), area = (r: Rect) => r.w * r.h;
-  const found: { at: Point; box: Rect; change: Change; score: number }[] = [], tried = new Set<string>();
+  const found: { at: Point; box: Rect; change: Change; score: number; fault: number }[] = [], tried = new Set<string>();
+  const usual = siblings.map(b => ({ b, row: usualGap(b, siblings.filter(o => o !== b), true), column: usualGap(b, siblings.filter(o => o !== b), false) }));
   GAPS.forEach((gap, level) => {
     const xs = new Set<number>([start.x]), ys = new Set<number>([start.y]);
     for (const f of far) { xs.add(f.at.x); ys.add(f.at.y); }
@@ -109,6 +138,10 @@ export function spotsFor(stage: Stage, unit: Unit, far: readonly Far[], unitSize
         xs.add(box.x - gap - s.right - s.w / 2); xs.add(right(box) + gap + s.left + s.w / 2);
         ys.add(box.y - gap - s.bottom - s.h / 2); ys.add(bottom(box) + gap + s.top + s.h / 2);
       }
+    }
+    for (const { b, row, column } of usual) for (const s of sizes) {
+      if (row !== undefined) { xs.add(b.x - row - s.w / 2); xs.add(right(b) + row + s.w / 2); }
+      if (column !== undefined) { ys.add(b.y - column - s.h / 2); ys.add(bottom(b) + column + s.h / 2); }
     }
     // A large frame gives many lines: keep the ones nearest to the far ends. Equal distances go by the coordinate.
     const near = (values: Set<number>, to: number) => [...values].sort((a, b) => Math.abs(a - to) - Math.abs(b - to) || a - b).slice(0, 70);
@@ -129,7 +162,8 @@ export function spotsFor(stage: Stage, unit: Unit, far: readonly Far[], unitSize
         score += 0.5 * Math.log(area(next) / area(was));
         for (const w of stage.wires) if (!touches(w.points, was) && touches(w.points, next)) score += 0.5;
       }
-      if (!siblings.some(b => Math.abs(center(b).x - x) < 0.5 || Math.abs(center(b).y - y) < 0.5)) score += 0.6;
+      const fault = lineFault(body, siblings);
+      score += [0, 0.5, 1.5][fault]!;
       for (const w of stage.wires) if (touches(w.points, expand(box, 3)) || (w.labelBox && overlaps(w.labelBox, box))) score += 6;
       for (const f of far) {
         const to = f.at, way = segment({ x, y }, to);
@@ -141,17 +175,21 @@ export function spotsFor(stage: Stage, unit: Unit, far: readonly Far[], unitSize
           if (d <= 0) score += 2;
         }
       }
-      found.push({ at: { x, y }, box, change, score });
+      found.push({ at: { x, y }, box, change, score, fault });
     }
   });
   found.sort((a, b) => a.score - b.score || a.at.x - b.at.x || a.at.y - b.at.y);
   const spots: Spot[] = [], taken: Point[] = [];
-  for (const { at, change } of found) {
+  // Half of the places can stand out of line, so that a place in line always takes part when there is one.
+  let loose = 0;
+  for (const { at, change, fault } of found) {
     if (spots.length === limit) break;
+    if (fault === 2 && loose >= limit / 2) continue;
     if (taken.some(p => Math.abs(p.x - at.x) < most.w / 2 && Math.abs(p.y - at.y) < most.h / 2)) continue;
     const broken = relationFault(stage, unit, change, at, sizeAt(at));
     if (broken) { refused.set(broken, (refused.get(broken) ?? 0) + 1); continue; }
     taken.push(at);
+    if (fault === 2) loose++;
     spots.push({ at, ...change });
   }
   return { spots, refused: [...refused].sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1)).map(([text]) => text) };
