@@ -76,8 +76,15 @@ describe('an object of the edit without a place beside the others', () => {
     expect(report.level).toBe(1);
     expect(report.movedNodes.map(n => n.id)).toEqual(['l0', 'l2']);
   });
-  // I1: the author changed the two nodes and not their neighbour, so their long way comes before a shift of it by 17 px.
-  it('takes a far place in the free room before an untouched node moves', () => {
+  it('takes a place in the free room before an untouched node moves', () => {
+    // Level 2 moves the untouched node `peer` by 50 px here.
+    const path = 'goldens/synthetic/shared-peer-port.yaml', d = parseTopology(readFileSync(path, 'utf8')), { doc: next, target } = edited(d, 'nest-group', path, linkIds(d))!;
+    const { report } = redraw(parseTopology(stringifyInput(next)), saveAutoLayout(d, drawn(d)));
+    expect(report.level).toBe(1);
+    expect(report.movedNodes.map(n => n.id)).toEqual([target.split(' ')[0]]);
+  });
+  // The first level with a valid drawing gives the result (R-e), also when level 2 has a shorter way for the same nodes.
+  it('takes a far place in the free room before level 2', () => {
     const report = edit('a-member-widened-after-pack', d => { d.duos = { pair: { nodes: ['core1', 'core2'], label: 'Pair' } } as InputDocument['duos']; });
     expect(report).toMatchObject({ level: 1, movedNodes: [{ id: 'core1' }, { id: 'core2' }] });
   });
