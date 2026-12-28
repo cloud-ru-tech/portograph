@@ -212,19 +212,69 @@ links:
 `;
 const FULLER = FULL.replace('  m: {group: middle}', '  m: {group: middle}\n  extra: {group: middle}') + '  - [m, extra]\n';
 
+describe('incremental layout at level 2', () => {
+  const before = layout(FULL), after = layout(FULLER, before.saved);
+
+  it('shifts a frame as one block when a full group must grow', () => {
+    const { report, drawing } = after, moved = report!.movedNodes.map(m => m.id);
+    expect(report!.level).toBe(2);
+    expect(moved.length).toBeGreaterThan(0);
+    // The group of the new node keeps its old member.
+    expect(moved).not.toContain('m');
+    // A moved node keeps its place in its frame: both moved by the same vector.
+    for (const { id, from, to } of report!.movedNodes) {
+      const parent = body(drawing, id).parent!, [was, now] = [before.drawing, drawing].map(d => body(d, parent)) as [Drawing['items'][number], Drawing['items'][number]];
+      expect([to.x - from.x, to.y - from.y], id).toEqual([now.x - was.x, now.y - was.y]);
+    }
+    // Nothing else moves, and a link between two standing nodes keeps its route.
+    for (const b of before.drawing.items) if (b.kind === 'node' && !moved.includes(b.id)) expect(centre(body(drawing, b.id)), b.id).toEqual(centre(b));
+    for (const { id, cause } of report!.reroutedLinks) expect([id, ['new', 'relaxed', 'obstructed']]).toEqual([id, expect.arrayContaining([cause])]);
+    expect(report!.gain).toBeUndefined();
+    expect(layout(FULLER, before.saved).saved).toBe(after.saved);
+  });
+
+  it('lets a box grow with its linked ports before a node moves', () => {
+    const yaml = `
+portograph: 3
+nodes:
+  hub: {ports: [north1, north2, west1, west2]}
+  n1: {}
+  n2: {}
+  w1: {}
+  w2: {}
+  e1: {}
+  s1: {}
+links:
+  - [hub.north1, n1]
+  - [hub.north2, n2]
+  - [hub.west1, w1]
+  - [hub.west2, w2]
+`;
+    const old = layout(yaml), next = layout(yaml.replace('west2]', 'west2, a-much-longer-name, another-long-name]') + '  - [hub.a-much-longer-name, e1]\n  - [hub.another-long-name, s1]\n', old.saved);
+    expect(next.report!.movedNodes).toEqual([]);
+    expect(centre(body(next.drawing, 'hub'))).toEqual(centre(body(old.drawing, 'hub')));
+  });
+
+  it('changes no part of the previous drawing', () => {
+    const old = before.drawing, was = structuredClone(old);
+    layoutIncrement(orderForSearch(makeNetwork(parseTopology(FULLER))), old);
+    expect(old).toEqual(was);
+  });
+});
+
 describe('incremental layout without a drawing', () => {
-  const before = layout(FULL), doc = parseTopology(FULLER);
+  // The rows of the previous drawing stand the other way round, and no small change turns a whole sheet.
+  const before = layout(BEFORE), TURNED = BEFORE.replace('{above: [fabric, access]}', '{above: [access, fabric]}'), doc = parseTopology(TURNED);
   const failure = () => {
     try { autoLayout(doc, { previous: before.saved, incremental: true }); } catch (error) { return error as IncrementalLayoutError; }
     throw new Error('no failure');
   };
 
-  it('ends with the reasons when a group has no free space', () => {
+  it('ends with the reasons', () => {
     const error = failure();
     expect(error).toBeInstanceOf(IncrementalLayoutError);
     expect(error).toMatchObject({ name: 'IncrementalLayoutError', code: 'INCREMENTAL_FAILED' });
     expect(error.reasons.length).toBeGreaterThan(0);
-    for (const reason of error.reasons) expect(reason).toMatch(/^No free place for node extra in group middle: /);
     expect(error.message).not.toContain('..');
     expect(new IncrementalLayoutError(['One.', 'Two']).message).toContain('One; Two. Permit');
   });
@@ -233,22 +283,12 @@ describe('incremental layout without a drawing', () => {
     const ordinary = saveAutoLayout(doc, autoLayout(doc, { previous: before.saved }).recommended.drawing);
     const search = autoLayout(doc, { previous: before.saved, incremental: { allowFull: true } });
     expect(saveAutoLayout(doc, search.recommended.drawing)).toBe(ordinary);
-    expect(search.incremental).toMatchObject({ level: 'full', fallback: failure().reasons, added: { nodes: ['extra'] } });
+    expect(search.incremental).toMatchObject({ level: 'full', fallback: failure().reasons });
     await expect(autoLayoutParallel(doc, { previous: before.saved, incremental: {} })).rejects.toThrow(IncrementalLayoutError);
   });
 
   it('needs a previous layout', () => {
     expect(() => autoLayout(doc, { incremental: true })).toThrow('An incremental layout needs the previous layout');
-  });
-
-  it('gives released objects another place and keeps the others', () => {
-    const old = layout(BEFORE), net = orderForSearch(makeNetwork(parseTopology(AFTER))), was = structuredClone(old.drawing);
-    const { candidate, report } = layoutIncrement(net, old.drawing, new Set(['y']));
-    expect(evaluate(net, candidate.drawing).errors).toEqual([]);
-    for (const id of ['a', 'b', 'x']) expect(centre(body(candidate.drawing, id)), id).toEqual(centre(body(old.drawing, id)));
-    for (const { id, cause } of report.reroutedLinks) expect([id, cause]).toEqual([id, id.endsWith('z') ? 'new' : 'relaxed']);
-    // The trials change no part of the previous drawing.
-    expect(old.drawing).toEqual(was);
   });
 });
 

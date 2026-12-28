@@ -4,7 +4,7 @@ import { placeGrid } from '../grid.js';
 import { center, placeScene } from '../place.js';
 import { expand, overlaps } from '../routing/labels.js';
 import { crosses, segment } from './seats.js';
-import { apply, bottom, GAPS, hold, hull, meets, membersOf, outline, right, type Change, type Stage } from './stage.js';
+import { apply, bottom, GAPS, hull, membersOf, motion, outline, right, rooms, type Change, type Stage } from './stage.js';
 import type { Body, Cable, Item, Network, Pin, Placement, Point, Rect, Terminal } from '../types.js';
 
 /** A new item with everything in it. All its boxes are new, so it gets its place as one block. */
@@ -108,8 +108,9 @@ export function lineFault(box: Rect, others: readonly Rect[]): 0 | 1 | 2 {
  *
  * The candidates stand in line with the far ends and with the members of the frame, or beside them at a fixed gap. A
  * place never moves an object: it is free, or the frame grows into free space (`hold`). The estimate only orders the
- * candidates; the caller draws each one in full and compares the drawings. */
-export function spotsFor(stage: Stage, unit: Unit, far: readonly Far[], unitSize: number, limit: number, outward: boolean): { spots: Spot[]; refused: string[] } {
+ * candidates; the caller draws each one in full and compares the drawings. At level 2 the neighbours of a place can
+ * shift, and a place with less motion comes first. `was` is the old centre of a released object. */
+export function spotsFor(stage: Stage, unit: Unit, far: readonly Far[], unitSize: number, limit: number, outward: boolean, was?: Point): { spots: Spot[]; refused: string[] } {
   const { net } = stage, parent = unit.root.parent, frame = parent === undefined ? undefined : stage.bodies.get(parent);
   const siblings = membersOf(stage, parent), refused = new Map<string, number>();
   const start = far.length ? { x: far.reduce((n, f) => n + f.at.x, 0) / far.length, y: far.reduce((n, f) => n + f.at.y, 0) / far.length }
@@ -128,7 +129,7 @@ export function spotsFor(stage: Stage, unit: Unit, far: readonly Far[], unitSize
   const found: { at: Point; box: Rect; change: Change; score: number; fault: number }[] = [], tried = new Set<string>();
   const usual = siblings.map(b => ({ b, row: usualGap(b, siblings.filter(o => o !== b), true), column: usualGap(b, siblings.filter(o => o !== b), false) }));
   GAPS.forEach((gap, level) => {
-    const xs = new Set<number>([start.x]), ys = new Set<number>([start.y]);
+    const xs = new Set<number>(was ? [start.x, was.x] : [start.x]), ys = new Set<number>(was ? [start.y, was.y] : [start.y]);
     for (const f of far) { xs.add(f.at.x); ys.add(f.at.y); }
     for (const b of mates) ys.add(center(b).y);
     if (frame) { xs.add(center(frame).x); ys.add(center(frame).y); }
@@ -144,19 +145,21 @@ export function spotsFor(stage: Stage, unit: Unit, far: readonly Far[], unitSize
       if (column !== undefined) { ys.add(b.y - column - s.h / 2); ys.add(bottom(b) + column + s.h / 2); }
     }
     // A large frame gives many lines: keep the ones nearest to the far ends. Equal distances go by the coordinate.
-    const near = (values: Set<number>, to: number) => [...values].sort((a, b) => Math.abs(a - to) - Math.abs(b - to) || a - b).slice(0, 70);
+    const near = (values: Set<number>, to: number) => [...values].sort((a, b) => Math.abs(a - to) - Math.abs(b - to) || a - b).slice(0, stage.give ? 24 : 70);
     for (const x of near(xs, start.x)) for (const y of near(ys, start.y)) {
       const key = x + ',' + y;
       if (tried.has(key)) continue;
       const s = sizeAt({ x, y }), body = { x: x - s.w / 2, y: y - s.h / 2, w: s.w, h: s.h };
       const box = { x: body.x - s.left, y: body.y - s.top, w: s.w + s.left + s.right, h: s.h + s.top + s.bottom };
-      const wall = meets(stage, parent, box, gap);
-      if (wall) { refused.set(wall, (refused.get(wall) ?? 0) + 1); continue; }
-      const change = hold(stage, parent, box, gap);
-      if (typeof change === 'string') { refused.set(change, (refused.get(change) ?? 0) + 1); continue; }
+      const free = rooms(stage, parent, box, gap);
+      if (typeof free === 'string') { refused.set(free, (refused.get(free) ?? 0) + 1); continue; }
       tried.add(key);
+      for (const change of free) {
       const grown = hull([everything, box, ...change.bodies]);
-      let score = 0.5 * level + 3 * Math.log(area(grown) / area(everything));
+      const { nodes, way } = motion(stage, change);
+      // A released object leaves its old place only for a better one.
+      const left = was ? Math.hypot(x - was.x, y - was.y) : 0;
+      let score = nodes + (way + left) / unitSize + (left > LINE ? 1 : 0) + 0.5 * level + 3 * Math.log(area(grown) / area(everything));
       for (const next of change.bodies) {
         const was = stage.bodies.get(next.id)!;
         score += 0.5 * Math.log(area(next) / area(was));
@@ -176,6 +179,7 @@ export function spotsFor(stage: Stage, unit: Unit, far: readonly Far[], unitSize
         }
       }
       found.push({ at: { x, y }, box, change, score, fault });
+      }
     }
   });
   found.sort((a, b) => a.score - b.score || a.at.x - b.at.x || a.at.y - b.at.y);

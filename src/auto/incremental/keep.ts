@@ -4,10 +4,10 @@ import { expand, overlaps } from '../routing/labels.js';
 import { centredPoints, takesOuterEnd } from '../terminal.js';
 import { PAD } from '../grid/layout.js';
 import { eps } from '../box.js';
-import { apply, bottom, GAPS, hold, hull, meets, membersOf, outline, pinsOf, right, stretch, type Stage } from './stage.js';
+import { apply, bottom, GAPS, hold, hull, meets, membersOf, outline, pinsOf, right, rooms, stretch, type Change, type Give, type Stage } from './stage.js';
 import type { Match } from './match.js';
 import type { LinkCause, PortCause } from './report.js';
-import type { Body, Drawing, Item, Network, Pin, Terminal, Wire } from '../types.js';
+import type { Body, Drawing, Item, Network, Pin, Rect, Terminal, Wire } from '../types.js';
 
 /** The part of a previous drawing that stands in the new one, in its old coordinates (R-c of the design). */
 export interface Kept {
@@ -43,11 +43,21 @@ function wrap(stage: Stage, group: Item, pad: number): Body {
   return { ...group, ...box, titleBox: { x: box.x + (box.w - w) / 2, y: low ? bottom(box) - h - 6 : box.y + 6, w, h } };
 }
 
-/** The standing part of `old`. An item in `released` gives up its place, with everything in it. */
-export function keepPrevious(net: Network, old: Drawing, match: Match, released: ReadonlySet<string>): Kept {
+/** The frames round a standing item that changed, or the reason why there is no room. It needs only the least gap, since
+ * it does not choose its place. */
+function around(stage: Stage, parent: string | undefined, box: Rect, self: string, was?: Rect): Change | string {
+  const gap = GAPS.at(-1)!, near = meets(stage, parent, box, 4, self) ?? hold(stage, parent, [box], gap);
+  if (typeof near !== 'string' || !stage.give) return near;
+  const free = rooms(stage, parent, box, gap, self, was);
+  return typeof free === 'string' ? free : free[0]!;
+}
+
+/** The standing part of `old`. An item in `released` gives up its place, with everything in it. `give` is the freedom of
+ * the others (level 2). */
+export function keepPrevious(net: Network, old: Drawing, match: Match, released: ReadonlySet<string>, give?: Give): Kept {
   const refused: string[] = [], loose: Kept['loose'] = [], links = new Map<string, LinkCause>(), ports = new Map<string, PortCause>();
   let changed = false;
-  let stage: Stage = { net, bodies: new Map(), pins: new Map(), wires: [] };
+  let stage: Stage = { net, bodies: new Map(), pins: new Map(), wires: [], ...(give ? { give } : {}) };
   const parentOf = new Map(net.items.map(b => [b.id, b.parent]));
   const level = (id: string): number => { const up = parentOf.get(id); return up === undefined ? 0 : 1 + level(up); };
   // Parents first. The order inside a level has no effect: `net.items` is sorted.
@@ -75,7 +85,7 @@ export function keepPrevious(net: Network, old: Drawing, match: Match, released:
   const wrapped = [...items].reverse().filter(b => b.kind === 'group' && !stage.bodies.has(b.id));
   for (const group of wrapped) if (membersOf(stage, group.id).length) {
     // The smaller pad only where the wider frame meets a neighbour.
-    const others = (pad: number) => { const box = wrap(stage, group, pad); return meets(stage, group.parent, box, GAPS.at(-1)!) ?? (group.parent !== undefined && !stage.bodies.has(group.parent) ? undefined : hold(stage, group.parent, box, GAPS.at(-1)!)); };
+    const others = (pad: number) => { const box = wrap(stage, group, pad); return meets(stage, group.parent, box, GAPS.at(-1)!) ?? (group.parent !== undefined && !stage.bodies.has(group.parent) ? undefined : hold(stage, group.parent, [box], GAPS.at(-1)!)); };
     const pad = [PAD, 10].find(p => typeof others(p) !== 'string') ?? PAD;
     stage = apply(stage, { bodies: [wrap(stage, group, pad)], pins: [] });
     elsewhere.add(group.id);
@@ -83,7 +93,7 @@ export function keepPrevious(net: Network, old: Drawing, match: Match, released:
   }
   for (const item of items) if (elsewhere.has(item.id) && stage.bodies.has(item.id)) {
     const body = stage.bodies.get(item.id)!, box = outline(stage, body);
-    const grown = meets(stage, item.parent, box, 4, item.id) ?? hold({ ...stage, bodies: new Map([...stage.bodies].filter(([id]) => id !== item.id)) }, item.parent, box, GAPS.at(-1)!);
+    const grown = around(stage, item.parent, box, item.id);
     if (typeof grown === 'string') drop(item.id);
     else if (grown.bodies.length) { stage = apply(stage, grown); changed = true; }
   }
@@ -98,7 +108,7 @@ export function keepPrevious(net: Network, old: Drawing, match: Match, released:
     if (wide || high) {
       const change = stretch(stage, body, { ...(wide ? body.mesh ? { E: Math.ceil(2 * wide) } : { W: Math.ceil(wide), E: Math.ceil(wide) } : {}), ...(high ? { N: Math.ceil(high), S: Math.ceil(high) } : {}) });
       const next = apply(stage, change), box = outline(next, change.bodies[0]!);
-      const outer = meets(next, item.parent, box, 4, item.id) ?? hold(next, item.parent, box, GAPS.at(-1)!);
+      const outer = around(next, item.parent, box, item.id, outline(stage, body));
       if (typeof outer === 'string') { refused.push(`The content of ${item.kind} ${item.id} no longer fits its box, and the box cannot grow: ${outer}`); continue; }
       stage = apply(next, outer);
       changed = true;

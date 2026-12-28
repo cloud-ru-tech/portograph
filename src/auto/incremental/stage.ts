@@ -12,7 +12,13 @@ export interface Stage {
   pins: ReadonlyMap<string, Terminal>;
   /** The wires of the previous drawing that are kept. */
   wires: readonly Wire[];
+  /** What the standing objects may give up. Absent at level 1: nothing. */
+  give?: Give;
 }
+/** The freedom of level 2, the smallest first. `ports`: a side with linked ports can move outward with them, while the
+ * centre of a node stays. `nodes`: a node can shift aside for a box beside it. `frames`: a frame can too, with all that
+ * is in it. */
+export interface Give { ports?: boolean; nodes?: boolean; frames?: boolean }
 export interface Change { bodies: Body[]; pins: Terminal[] }
 
 export const apply = (stage: Stage, { bodies, pins }: Change): Stage => ({
@@ -54,12 +60,98 @@ export function stretch(stage: Stage, body: Body, by: Partial<Record<Face, numbe
   return { bodies: [next], pins };
 }
 
-/** The frames that grow so that `parent` holds `content`, or the reason why they cannot. A frame grows only when no
- * sibling moves and no linked port leaves its place: it keeps `gap` px from each sibling, or the smaller distance
- * that it had. */
-export function hold(stage: Stage, parent: string | undefined, content: Rect, gap: number): Change | string {
+/** `id` and all that is in it, `v` px aside. */
+export function shift(stage: Stage, id: string, v: { x: number; y: number }): Change {
+  const ids = new Set([id]), bodies: Body[] = [], pins: Terminal[] = [];
+  for (let size = 0; size !== ids.size;) { size = ids.size; for (const b of stage.bodies.values()) if (b.parent !== undefined && ids.has(b.parent)) ids.add(b.id); }
+  for (const b of stage.bodies.values()) if (ids.has(b.id)) bodies.push({ ...b, x: b.x + v.x, y: b.y + v.y, titleBox: { ...b.titleBox, x: b.titleBox.x + v.x, y: b.titleBox.y + v.y } });
+  for (const p of stage.pins.values()) if (ids.has(p.owner)) pins.push({ ...p, x: p.x + v.x, y: p.y + v.y });
+  return { bodies, pins };
+}
+
+const FACES = ['N', 'S', 'W', 'E'] as const;
+const merge = (a: Change, b: Change): Change => {
+  const bodies = new Set(b.bodies.map(o => o.id)), pins = new Set(b.pins.map(o => o.id));
+  return { bodies: [...a.bodies.filter(o => !bodies.has(o.id)), ...b.bodies], pins: [...a.pins.filter(o => !pins.has(o.id)), ...b.pins] };
+};
+
+/** What a change moves: the nodes with another centre, and the sum of their ways in px. */
+export function motion(stage: Pick<Stage, 'bodies'>, change: Change): { nodes: number; way: number } {
+  let nodes = 0, way = 0;
+  for (const b of change.bodies) {
+    const was = stage.bodies.get(b.id);
+    if (!was || b.kind !== 'node') continue;
+    const d = Math.hypot(b.x + b.w / 2 - was.x - was.w / 2, b.y + b.h / 2 - was.y - was.h / 2);
+    if (d > eps) { nodes++; way += d; }
+  }
+  return { nodes, way };
+}
+
+/** The ways to make room for `box` among the members of `parent`, or the reason why there is none.
+ *
+ * At level 1 no member moves: the place is free, or it is no place. With `give`, the members in the way shift in one
+ * direction, each by the least distance, and push the next ones as far as needed. A frame shifts as one block. Then the
+ * frame grows, and it makes room for itself among its own neighbours in the same manner. There is at most one way for
+ * each direction; the way with the least motion comes first. `was` is the old box of `self`: a member that stood nearer
+ * than `gap` can stay so near. */
+export function rooms(stage: Stage, parent: string | undefined, box: Rect, gap: number, self?: string, was?: Rect): Change[] | string {
+  const { give } = stage, wall = meets(stage, parent, box, gap, self, was);
+  if (!wall) {
+    const grown = hold(stage, parent, [box], gap);
+    return typeof grown === 'string' ? grown : [grown];
+  }
+  if (!give?.nodes && !give?.frames) return wall;
+  const members = membersOf(stage, parent).filter(b => b.id !== self).map(b => ({ b, box: outline(stage, b) }));
+  const found: Change[] = [];
+  let reason = wall;
+  for (const face of FACES) {
+    const pushed = push(members, box, gap, face, was), moved = members.filter(m => pushed.has(m.b.id));
+    const fixed = moved.find(m => m.b.kind === 'group' ? !give.frames : !give.nodes);
+    if (fixed) { reason = `${fixed.b.kind} ${fixed.b.id} is in the way`; continue; }
+    const change = moved.reduce<Change>((c, m) => merge(c, shift(stage, m.b.id, pushed.get(m.b.id)!)), { bodies: [], pins: [] });
+    const next = apply(stage, change), still = meets(next, parent, box, gap, self, was);
+    if (still) { reason = still; continue; }
+    const grown = hold(next, parent, [box, ...moved.map(m => outline(next, next.bodies.get(m.b.id)!))], gap);
+    if (typeof grown === 'string') { reason = grown; continue; }
+    found.push(merge(change, grown));
+  }
+  // Equal motions go by the order of the faces.
+  return found.length ? byMotion(stage, found) : reason;
+}
+const byMotion = (stage: Stage, list: Change[]) => list.map((change, i) => ({ change, i, ...motion(stage, change) }))
+  .sort((a, b) => a.nodes - b.nodes || a.way - b.way || a.i - b.i).map(({ change }) => change);
+
+/** How far each member shifts toward `face` so that `box` keeps `gap` px from all of them. Two members keep the
+ * distance that they had, or `gap` when it was larger. */
+function push(members: readonly { b: Body; box: Rect }[], box: Rect, gap: number, face: Face, was?: Rect) {
+  const flat = face === 'W' || face === 'E', sign = face === 'E' || face === 'S' ? 1 : -1, way = new Map<string, number>();
+  const at = (r: Rect, d: number): Rect => flat ? { ...r, x: r.x + sign * d } : { ...r, y: r.y + sign * d };
+  /** The shift of `r` that puts it `room` px beyond `wall`. */
+  const beyond = (r: Rect, wall: Rect, room: number) => Math.ceil(flat
+    ? sign > 0 ? right(wall) + room - r.x : right(r) + room - wall.x
+    : sign > 0 ? bottom(wall) + room - r.y : bottom(r) + room - wall.y);
+  for (const m of members) { const room = roomOf(gap, m.box, was); if (separation(box, m.box) < room - eps) way.set(m.b.id, beyond(m.box, box, room)); }
+  // A shift only grows, and a member goes at most past each other one, so the rounds end.
+  for (let round = 0, open = true; open && round <= members.length; round++) {
+    open = false;
+    for (const m of members) for (const by of members) {
+      const d = way.get(by.b.id), now = way.get(m.b.id) ?? 0;
+      if (by === m || !d) continue;
+      const room = Math.min(gap, separation(by.box, m.box)), wall = at(by.box, d);
+      if (separation(wall, at(m.box, now)) >= room - eps) continue;
+      const need = beyond(m.box, wall, room);
+      if (need > now) { way.set(m.b.id, need); open = true; }
+    }
+  }
+  return new Map([...way].map(([id, d]) => [id, { x: flat ? sign * d : 0, y: flat ? 0 : sign * d }]));
+}
+
+/** The frames that grow so that `parent` holds each box of `content`, or the reason why they cannot. At level 1 a frame
+ * grows only when no sibling moves and no linked port leaves its place: it keeps `gap` px from each sibling, or the
+ * smaller distance that it had. */
+export function hold(stage: Stage, parent: string | undefined, boxes: readonly Rect[], gap: number): Change | string {
   if (parent === undefined) return { bodies: [], pins: [] };
-  const frame = stage.bodies.get(parent)!, t = frame.titleBox, need = expand(content, INNER);
+  const content = hull(boxes), frame = stage.bodies.get(parent)!, t = frame.titleBox, need = expand(content, INNER);
   const titled = frame.title.text ? t.h + 10 : 0, below = t.y + t.h / 2 > frame.y + frame.h / 2;
   const by: Partial<Record<Face, number>> = {};
   if (need.x < frame.x - eps) by.W = Math.ceil(frame.x - content.x + PAD);
@@ -68,24 +160,31 @@ export function hold(stage: Stage, parent: string | undefined, content: Rect, ga
   if (bottom(need) > bottom(frame) + eps) by.S = Math.ceil(bottom(content) - bottom(frame) + PAD + (below ? titled : 0));
   const sides = Object.keys(by) as Face[], change: Change = sides.length ? stretch(stage, frame, by) : { bodies: [], pins: [] };
   const next = change.bodies[0] ?? frame;
-  if (frame.title.text && overlaps(expand(next.titleBox, 4), content)) return `the title of group ${parent} is in the way`;
+  if (frame.title.text && boxes.some(r => overlaps(expand(next.titleBox, 4), r))) return `the title of group ${parent} is in the way`;
   if (!sides.length) return change;
-  const linked = pinsOf(stage, parent).find(p => p.active && by[p.side]);
+  const linked = stage.give?.ports ? undefined : pinsOf(stage, parent).find(p => p.active && by[p.side]);
   if (linked) return `group ${parent} cannot grow: linked port ${linked.id} holds its side`;
   const own = pinsOf(stage, parent).map(p => change.pins.find(q => q.id === p.id) ?? p), box = hull([next, ...own]);
   for (const other of membersOf(stage, frame.parent)) if (other.id !== parent) {
     const span = outline(stage, other);
-    if (separation(box, span) < Math.min(gap, separation(outline(stage, frame), span)) - eps)
-      return `group ${parent} cannot grow: ${other.kind} ${other.id} is in the way`;
+    if (separation(box, span) >= roomOf(gap, span, outline(stage, frame)) - eps) continue;
+    if (!stage.give?.frames) return `group ${parent} cannot grow: ${other.kind} ${other.id} is in the way`;
+    const outer = rooms(apply(stage, change), frame.parent, box, gap, parent, outline(stage, frame));
+    return typeof outer === 'string' ? outer : merge(change, outer[0]!);
   }
-  const outer = hold(apply(stage, change), frame.parent, box, gap);
-  return typeof outer === 'string' ? outer : { bodies: [...change.bodies, ...outer.bodies], pins: [...change.pins, ...outer.pins] };
+  const outer = hold(apply(stage, change), frame.parent, [box], gap);
+  return typeof outer === 'string' ? outer : merge(change, outer);
 }
 
+/** The distance to keep from a neighbour: `gap` px, or the smaller distance that the box at `was` had. */
+const roomOf = (gap: number, neighbour: Rect, was?: Rect) => was ? Math.min(gap, separation(was, neighbour)) : gap;
+
 /** Why a box cannot stand beside the members of its parent, or undefined. */
-export function meets(stage: Stage, parent: string | undefined, box: Rect, gap: number, self?: string): string | undefined {
-  for (const other of membersOf(stage, parent)) if (other.id !== self && separation(box, outline(stage, other)) < gap - eps)
-    return `${other.kind} ${other.id} is in the way`;
+export function meets(stage: Stage, parent: string | undefined, box: Rect, gap: number, self?: string, was?: Rect): string | undefined {
+  for (const other of membersOf(stage, parent)) if (other.id !== self) {
+    const span = outline(stage, other);
+    if (separation(box, span) < roomOf(gap, span, was) - eps) return `${other.kind} ${other.id} is in the way`;
+  }
   if (parent !== undefined) for (const p of pinsOf(stage, parent)) if (separation(box, p) < INNER - eps) return `port ${p.id} is in the way`;
   return undefined;
 }

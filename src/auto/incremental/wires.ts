@@ -86,6 +86,17 @@ export function drawWire(d: Drawing, cable: Cable, unit: number, work: WireWork,
   return best?.wire;
 }
 
+/** Whether a finished wire can stand in `d`, which must not hold it: the test of `drawWire` for a ready route. */
+export function fits(d: Drawing, wire: Wire, unit: number): boolean {
+  const pins = new Map(d.pins.map(p => [p.id, p])), items = new Map(d.items.map(b => [b.id, b])), { points, labelBox } = wire;
+  const a = pins.get(wire.from)!, b = pins.get(wire.to)!, u = items.get(a.owner)!, v = items.get(b.owner)!, sides = frameEnds(d.items), scene = detourScene(d);
+  const ends = [[a, b, u], [b, a, v]] as [Terminal, Terminal, Body][];
+  const inside = ends.flatMap(([p, q, f]) => sides.inward(p, q) ? [f] : []), outside = ends.flatMap(([p, q, f]) => sides.onFrame(p) && !sides.inward(p, q) ? [f] : []);
+  const step = edgePrices(scene, wire, a, b, u, v, inside, outside, new Set(scene.frames.map(f => f.titleBox)), unit);
+  return points.every((q, i) => i === 0 || Number.isFinite(step(points[i - 1]!, q, i === 1, i === points.length - 1, points.length === 2))) &&
+    (!labelBox || labelRoom(d, scene, points)(labelBox));
+}
+
 /** A short lead that turns back at its first bend. */
 function bounce(points: readonly Point[], a: Terminal, b: Terminal, unit: number) {
   if (points.length < 3) return 0;

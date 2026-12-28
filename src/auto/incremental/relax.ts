@@ -1,0 +1,52 @@
+import { center } from '../place.js';
+import type { Kept } from './keep.js';
+import type { Match } from './match.js';
+import type { Give } from './stage.js';
+import type { Drawing, Network } from '../types.js';
+
+/** What may move at level 2. `released` nodes give up their place; the others give `give` (R-e of the design). */
+export interface Relax { released: ReadonlySet<string>; give?: Give }
+
+/** The standing nodes that a level 2 drawing may move by name: at most so many ends of the edit, and so many of their
+ * neighbours, the nearest first. */
+const TOUCHED = 4;
+const NEIGHBOURS = 4;
+
+/** The standing nodes round an edit. `touched`: a link of them, a port or a neighbour on a link is new, changed or gone.
+ * `beside`: the other nodes in the group of a touched or a new node. `news`: whether a new object needs a place. */
+export interface Nearby { touched: string[]; beside: string[]; news: boolean }
+
+export function nearby(net: Network, old: Drawing, match: Match, kept: Kept): Nearby {
+  const items = new Map(net.items.map(b => [b.id, b])), stands = (id: string) => items.get(id)?.kind === 'node' && match.bodies.has(id);
+  const ownerOf = new Map([...old.pins, ...net.pins].map(p => [p.id, p.owner])), weight = new Map<string, number>();
+  const touch = (pin: string) => { const id = ownerOf.get(pin)!; weight.set(id, (weight.get(id) ?? 0) + 1); };
+  const stays = new Set([...match.links.values()].map(w => w.id));
+  for (const l of net.links) if (kept.links.has(l.id)) { touch(l.from); touch(l.to); }
+  for (const w of old.links) if (!stays.has(w.id)) { touch(w.from); touch(w.to); }
+  for (const { pin } of kept.loose) if (pin.active) touch(pin.id);
+  // A node with many changed links can gain most. Ties go by the id.
+  const touched = [...weight].filter(([id]) => stands(id)).sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1)).map(([id]) => id);
+  const fresh = net.items.filter(b => !match.bodies.has(b.id)), groups = new Set([...touched.map(id => items.get(id)!.parent), ...fresh.map(b => b.parent)]);
+  const at = touched.map(id => center(match.bodies.get(id)!));
+  const away = (id: string) => { const c = center(match.bodies.get(id)!); return Math.min(Infinity, ...at.map(p => Math.hypot(p.x - c.x, p.y - c.y))); };
+  const known = new Set(touched);
+  const beside = net.items.filter(b => stands(b.id) && !known.has(b.id) && b.parent !== undefined && groups.has(b.parent)).map(b => ({ id: b.id, way: away(b.id) }))
+    .sort((a, b) => a.way - b.way || (a.id < b.id ? -1 : 1)).map(b => b.id);
+  return { touched: touched.slice(0, TOUCHED), beside: beside.slice(0, NEIGHBOURS), news: fresh.length > 0 };
+}
+
+/** The steps of a repair, the smallest change first. The searches of one step are compared; the first step with a valid
+ * drawing ends the repair. */
+export function repairs({ touched, beside }: Nearby): Relax[][] {
+  const none = new Set<string>();
+  return [
+    // The boxes grow with their linked ports. No node moves.
+    [{ released: none, give: { ports: true } }],
+    // One node looks for another place.
+    [...touched, ...beside].map(id => ({ released: new Set([id]), give: { ports: true } })),
+    // The nodes beside a new or a grown box shift aside, as a row does.
+    [{ released: none, give: { ports: true, nodes: true } }],
+    // The frames beside a frame that grows shift too, each with all that is in it.
+    [{ released: none, give: { ports: true, nodes: true, frames: true } }],
+  ];
+}

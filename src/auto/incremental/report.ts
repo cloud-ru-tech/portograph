@@ -10,27 +10,32 @@ import type { Cable, Drawing, Face, Item, Network, Pin, Point, Size } from '../t
  * `obstructed`: a new or changed object stands on the old route. `relaxed`: an end object gave up its place. */
 export type LinkCause = 'new' | 'edited' | 'obstructed' | 'relaxed';
 /** `spare`: the first link of an idle port. `edited`: the label, the links or the owner of the port changed. `grown`: an
- * idle port on a side of a box that grew. */
-export type PortCause = 'spare' | 'edited' | 'grown';
+ * idle port on a side of a box that grew. `yielded`: an idle port that gave its place to a port with a link. `relaxed`:
+ * a linked port of a node that gave up its place or grew for the edit (level 2). */
+export type PortCause = 'spare' | 'edited' | 'grown' | 'yielded' | 'relaxed';
 export interface ObjectChange { nodes: string[]; groups: string[]; ports: string[]; links: string[] }
 export interface PortPlace extends Point { side: Face }
 
 export interface IncrementalReport {
-  /** 0: no geometric edit. 1: the other objects stay. `full`: an ordinary layout, because `allowFull` permits it. */
-  level: 0 | 1 | 'full';
+  /** 0: no geometric edit. 1: the other objects stay. 2: objects near the edit moved, because no drawing at level 1 was
+   * valid or for a clear gain (`gain`). `full`: an ordinary layout, because `allowFull` permits it. */
+  level: 0 | 1 | 2 | 'full';
   added: ObjectChange;
   removed: ObjectChange;
   /** Nodes that were in both drawings and have another centre. The distance is in px. */
   movedNodes: { id: string; from: Point; to: Point; distance: number }[];
   /** Nodes and groups in both drawings with another size, or a group with another place. */
   resized: { id: string; kind: 'node' | 'group' | 'mesh'; from: Size; to: Size }[];
-  /** Ports in both drawings with another side or place. */
+  /** Ports in both drawings with another side or place. A port that only went with its node is not here. */
   movedPorts: { id: string; from: PortPlace; to: PortPlace; cause: PortCause }[];
   /** Every link with a new route, the links that were not there too. */
   reroutedLinks: { id: string; cause: LinkCause }[];
   /** Repeated or derived names that are in both inputs and prove no identity. Their old geometry was not reused. */
   unreliable: Unreliable[];
   crossings: { before: number; after: number };
+  /** How many crossings and severe detours fewer than in the drawing with every node in place, which was valid too. Only
+   * for a move that is a clear gain. */
+  gain?: { crossings: number; detours: number };
   /** Why no drawing kept the other objects in place. Only with the level `full`. */
   fallback?: string[];
   /** The complete drawings that were compared and those that failed a check. Then the work on single wires: the wires
@@ -81,11 +86,14 @@ export function describe(net: Network, old: Drawing, next: Drawing, match: Match
     if (b.kind === 'node' && !near(from, to)) movedNodes.push({ id: b.id, from, to, distance: Math.hypot(to.x - from.x, to.y - from.y) });
     if (was.w !== b.w || was.h !== b.h || (b.kind !== 'node' && !near(was, b))) resized.push({ id: b.id, kind: b.kind, from: { w: was.w, h: was.h }, to: { w: b.w, h: b.h } });
   }
+  const bodies = new Map(next.items.map(b => [b.id, b]));
   for (const p of byId(next.pins)) {
     const was = match.pins.get(p.id);
     if (!was || p.kind !== 'named') continue;
-    const from = { side: was.side, ...center(was) }, to = { side: p.side, ...center(p) };
-    if (from.side !== to.side || !near(from, to)) movedPorts.push({ id: p.id, from, to, cause: causes.ports.get(p.id) ?? 'edited' });
+    const from = { side: was.side, ...center(was) }, to = { side: p.side, ...center(p) }, a = match.bodies.get(p.owner), b = bodies.get(p.owner)!;
+    // The way of a node that kept its size is the way of its ports.
+    const way = a && a.w === b.w && a.h === b.h ? { x: b.x - a.x, y: b.y - a.y } : { x: 0, y: 0 };
+    if (from.side !== to.side || !near({ x: from.x + way.x, y: from.y + way.y }, to)) movedPorts.push({ id: p.id, from, to, cause: causes.ports.get(p.id) ?? (was.active ? 'relaxed' : 'grown') });
   }
   const reroutedLinks = byId(next.links).flatMap(w => {
     const was = match.links.get(w.id), same = was && was.points.length === w.points.length && was.points.every((p, i) => near(p, w.points[i]!));
