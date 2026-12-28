@@ -23,7 +23,7 @@ import { legendClasses } from '../class-style.js';
 import type { Point, RenderOptions, RenderRoutes } from './types.js';
 
 /** The form of the cells that this writer writes, in `pg-form` on the root when the file carries its layout. A file without it has
- * the form of 0.8.1 and earlier, which `src/drawio-import/form-one.ts` still writes for the import. */
+ * the form of 0.8.0 and earlier, which `src/drawio-import/form-one.ts` still writes for the import. */
 export const HAND_FORM = '2';
 const ROOT = 'pg:root', LAYER = 'pg:sheet';
 const NODE_WHITE_SPACE = 'nowrap';

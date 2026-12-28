@@ -1,5 +1,5 @@
 /**
- * A hand export of 0.8.1 or earlier has another form than one of today. `import-drawio` reads it with the writer that wrote it.
+ * A hand export of 0.8.0 or earlier has another form than one of today. `import-drawio` reads it with the writer that wrote it.
  * The files in `form-1/` are real: exported by 248eb272, and `every-route.edited` was then edited and saved in draw.io 33.0.9.
  */
 import { describe, expect, it } from 'vitest';
@@ -20,7 +20,7 @@ const sheets = [
   ['every-class', `${OLD}/every-class`], ['every-route', `${OLD}/every-route`], ['frame-ports', PORTS],
 ].map(([name, source]) => ({ name: name!, input: () => parseInput(read(`${source}.yaml`)), layout: read(`${source}.layout.yaml`), file: read(`${OLD}/${name}.drawio`) }));
 
-describe('a hand export of 0.8.1 or earlier', () => {
+describe('a hand export of 0.8.0 or earlier', () => {
   // Exact bytes: a change of the shared scene, paint, icons or measurement must not reach the frozen writer unseen.
   it.each(sheets)('$name: the frozen writer still writes the bytes of 248eb272', async ({ input, layout, file }) => {
     const doc = input(), routed = await routeLayout(doc, checkLayoutText(doc, layout).resolved!);
@@ -34,7 +34,7 @@ describe('a hand export of 0.8.1 or earlier', () => {
     expect(stringifyLayout(checkLayoutText(doc, result.layout).resolved!)).toBe(stringifyLayout(checkLayoutText(doc, layout).resolved!));
   });
 
-  it('reads the edits of a person as 0.8.1 did', async () => {
+  it('reads the edits of a person as 0.8.0 did', async () => {
     const result = await importDrawio(sheets[1]!.input(), read(`${OLD}/every-route.edited.drawio`));
     expect(result).toEqual(JSON.parse(read(`${OLD}/every-route.edited.expected.json`)));
   });

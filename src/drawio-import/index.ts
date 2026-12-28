@@ -74,7 +74,7 @@ export async function importDrawio(authored: InputDocument, drawio: string, opti
   if (form !== undefined && form !== HAND_FORM) throw new Error(`the drawio file has the form ${JSON.stringify(form)}, which this version does not know; import it with the version that exported it, or a later one`);
   const seen = formOfCells(edited), older = (seen ?? (form === undefined ? 'older' : 'present')) === 'older', write = older ? renderFormOne : renderDrawio;
   const origin = older === (form === undefined) ? [] : [older
-    ? `origin pg:root: the root has pg-form=${JSON.stringify(form)}, but the cells are those of an export of 0.8.1 or earlier; the import reads them so`
+    ? `origin pg:root: the root has pg-form=${JSON.stringify(form)}, but the cells are those of an export of 0.8.0 or earlier; the import reads them so`
     : `origin pg:root: the root has no pg-form, but the cells are those of an export with pg-form="${HAND_FORM}"; the import reads them so`];
   // Before measured line breaks, only draw.io wrapped names. Use the same
   // sizing for both routes and all edit inference without changing the source.

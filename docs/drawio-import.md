@@ -81,7 +81,7 @@ On a sheet with group ports, when no layout value changes the importer returns t
 
 The export puts the layout file text on the root cell `pg:root` of the drawio file, in the attribute `pg-layout`, and the export options in `pg-legend` (`1` with the legend, `0` with `--no-legend`). drawio shows them under Edit Data with no selection. The import reads them only from that cell. An older export has no `pg-legend`: the legend option is then unknown. The import renders with the legend when the file has legend cells, and a missing legend cell is not a report (a deleted legend and an export without the legend look the same). The cells keep the ids of the input file: a node and a group cell have the id of the node or group, a link edge has the link id, and a port pill has the id `pg:port:<owner>.<port>#<n>`.
 
-The root also records `pg-form`, the form of the cells. A file without it came from 0.8.1 or earlier, and the import compares it
+The root also records `pg-form`, the form of the cells. A file without it came from 0.8.0 or earlier, and the import compares it
 with an export in that earlier form. A file with a form that the import does not know is refused.
 When the cells show the other form, the import reads the file in the form of the cells, and the first report is `origin`. This
 needs two or more independent facts, for example the group of the legend, a bus that holds its line, and the connection points of all nodes. One changed

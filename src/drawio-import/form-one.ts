@@ -1,5 +1,5 @@
 /**
- * FROZEN. This is the draw.io writer of hand layouts as it was in 0.8.1 (`src/render/drawio.ts` at 248eb272). Do not improve it.
+ * FROZEN. This is the draw.io writer of hand layouts as it was before 0.8.1 (`src/render/drawio.ts` at 248eb272). Do not improve it.
  *
  * Only `import-drawio` uses it. The import compares an edited file with the export that a person started from. A file with no
  * `pg-form` on its root came from this writer or from an earlier one, back to 0.6.0, and the import reads them all as this form.

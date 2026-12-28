@@ -100,6 +100,6 @@ Some data does not follow your edits. When you connect a link to another node, `
 ## Limits
 
 - An edited automatic export cannot come back into portograph. Only a hand-layout file has an import.
-- portograph 0.8.1 and older cannot import a hand-layout file from a newer version. Use the version that exported the file, or a newer one. A newer version reads the older files.
+- portograph 0.8.0 and older cannot import a hand-layout file from a newer version. Use the version that exported the file, or a newer one. A newer version reads the older files.
 - The import opens a folded group again and reports it.
 - An edited export is not checked. draw.io lets you put a link across a node or a label.

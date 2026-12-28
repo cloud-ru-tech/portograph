@@ -28,7 +28,7 @@ async function handDrawio(input: InputDocument, layoutText: string, carry = true
   expect(routed.errors).toEqual([]);
   return write(input, routed.geometry, routed.routes, carry ? { layout: layoutText } : {});
 }
-/** The same export as version 0.8.1 wrote it. */
+/** The same export as version 0.8.0 wrote it. */
 const olderDrawio = (input: InputDocument, layoutText: string) => handDrawio(input, layoutText, true, renderFormOne);
 const autoDrawio = (input: InputDocument): string =>
   renderAutoDrawio(autoLayout(input, { fast: true }).recommended.drawing, 'auto', input);
