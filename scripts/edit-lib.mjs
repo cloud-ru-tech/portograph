@@ -1,13 +1,13 @@
 /**
  * Seeded edits of a topology for the edit corpus (`edit-corpus.mjs`): each one is a small change that a person makes to a map. An edit is a
- * function of the sheet and of its name only, so two runs and two builds measure the same edits.
+ * function of the sheet and of its name only, so two runs and two builds measure the same edits. Only `replace-related` reads the drawing too.
  */
 import { createHash } from 'node:crypto';
 
 /** The kinds of a single edit, in report order. */
 const SINGLES = ['add-leaf-1', 'add-leaf-2', 'remove-leaf', 'remove-hub', 'add-link', 'remove-link',
   'add-group', 'add-duo', 'regroup', 'rename-short', 'rename-long', 'reverse-link', 'remove-parallel', 'label-link', 'rename-group', 'rename-port',
-  'replace-leaf', 'nest-group', 'swap-parallel', 'remove-port'];
+  'replace-leaf', 'nest-group', 'swap-parallel', 'remove-port', 'replace-related'];
 /** The kinds that join some of the single edits of the same sheet in one edit, with the number of them. */
 export const JOINS = { 'join-2a': 2, 'join-2b': 2, 'join-3': 3, 'join-4': 4 };
 /** The kinds of edit, in report order. */
@@ -88,11 +88,12 @@ function dropNode(doc, id, ids) {
 /**
  * `doc` after one edit, with the name of the object that it changes, or `undefined` when the sheet has no place for that edit. `ids` are the
  * link ids of `doc` (`linkIds`). `doc` stays as it is. `origin` has the position in `source` of each link of the edited sheet, or -1 for a
- * link that the edit adds. A joined edit has the kinds of its single edits in `parts`.
+ * link that the edit adds. A joined edit has the kinds of its single edits in `parts`. `drawing` is the drawing of `doc`: without it
+ * `replace-related` gives `undefined`.
  */
-export function edited(source, kind, seed, ids) {
-  if (kind in JOINS) return joined(source, kind, seed, ids);
-  const copy = structuredClone(source), at = new Map(copy.links.map((link, i) => [link, i])), change = changed(copy, kind, seed, ids);
+export function edited(source, kind, seed, ids, drawing) {
+  if (kind in JOINS) return joined(source, kind, seed, ids, drawing);
+  const copy = structuredClone(source), at = new Map(copy.links.map((link, i) => [link, i])), change = changed(copy, kind, seed, ids, drawing);
   return change && { ...change, origin: change.doc.links.map((link) => at.get(link) ?? -1) };
 }
 
@@ -100,7 +101,7 @@ const sameJson = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const FIELDS = ['placement', 'peers', 'primaryPath'];
 
 /** What one edit changed in `source`: the entries of each object list, the links by position, and the other fields. `touched`: every object
- * that it changes, with the ends of its links and the members of its duos. */
+ * that it changes, with the ends of its links, the members of its duos and the objects of its new relations. */
 function difference(source, { doc, origin }) {
   const touched = new Set(), entries = {}, end = (e) => e.node ?? e.group;
   for (const list of ['nodes', 'groups', 'duos']) {
@@ -108,6 +109,7 @@ function difference(source, { doc, origin }) {
     entries[list] = [...new Set([...Object.keys(was), ...Object.keys(now)])].filter((id) => !sameJson(was[id], now[id])).map((id) => [id, now[id]]);
     for (const [id] of entries[list]) for (const name of [id, ...(was[id]?.nodes ?? []), ...(now[id]?.nodes ?? [])]) touched.add(name);
   }
+  for (const relation of doc.placement ?? []) if (!source.placement?.some((was) => sameJson(was, relation))) for (const id of relation.above ?? relation.sameRow) touched.add(id);
   const at = new Map(origin.map((from, i) => [from, i])), links = new Map(source.links.flatMap((link, i) => (at.has(i) ? (sameJson(link, doc.links[at.get(i)]) ? [] : [[i, doc.links[at.get(i)]]]) : [[i, undefined]])));
   const old = origin.findIndex((from) => from >= 0), fresh = doc.links.flatMap((link, i) => (origin[i] < 0 ? [{ link, first: i < old }] : []));
   for (const link of [...[...links].flatMap(([i, now]) => [source.links[i], ...(now ? [now] : [])]), ...fresh.map((f) => f.link)]) { touched.add(end(link.from)); touched.add(end(link.to)); }
@@ -115,11 +117,11 @@ function difference(source, { doc, origin }) {
 }
 
 /** Some of the single edits of the sheet, each one as it is alone, in one edit. No two of them touch the same object. */
-function joined(source, kind, seed, ids) {
+function joined(source, kind, seed, ids, drawing) {
   const random = seeded(`${seed}:${kind}`), order = SINGLES.map((name) => [random(), name]).sort(([a], [b]) => a - b), parts = [];
   for (const [, name] of order) {
     if (parts.length === JOINS[kind]) break;
-    const change = edited(source, name, seed, ids);
+    const change = edited(source, name, seed, ids, drawing);
     if (change === undefined) continue;
     const part = { name, target: change.target, ...difference(source, change) };
     if (!parts.some((other) => [...part.touched].some((id) => other.touched.has(id)) || part.fields.some(([key]) => other.fields.some(([had]) => had === key)))) parts.push(part);
@@ -138,7 +140,14 @@ function joined(source, kind, seed, ids) {
   return { doc: { ...doc, links: links.map(([link]) => link) }, target: parts.map((part) => `${part.name} ${part.target}`).join(' + '), origin: links.map(([, from]) => from), parts: parts.map((part) => part.name) };
 }
 
-function changed(doc, kind, seed, ids) {
+/** The upper and the lower end of each node of a drawing with its ports, as a relation measures it. */
+function extentsOf(drawing) {
+  const at = new Map(drawing.items.filter((b) => b.kind === 'node').map((b) => [b.id, [b.y, b.y + b.h]]));
+  for (const p of drawing.pins) { const e = at.get(p.owner); if (e) { e[0] = Math.min(e[0], p.y); e[1] = Math.max(e[1], p.y + p.h); } }
+  return at;
+}
+
+function changed(doc, kind, seed, ids, drawing) {
   const random = seeded(`${seed}:${kind}`), near = neighbours(doc);
   const nodes = [...near.keys()], linked = nodes.filter((id) => near.get(id).length > 0);
   if (kind === 'add-leaf-1' || kind === 'add-leaf-2') {
@@ -246,6 +255,21 @@ function changed(doc, kind, seed, ids) {
     dropNode(doc, id, ids);
     doc.links.push({ from: endOn(doc, a, 'new1'), to: endOn(doc, b, 'new1') });
     return { doc, target: `${id}, and ${a} to ${b}` };
+  }
+  if (kind === 'replace-related') {
+    // A node goes and one without a link comes in the same group, with a required relation that the place of the first one meets.
+    const held = new Set(Object.values(doc.duos ?? {}).flatMap((duo) => duo.nodes)), free = nodes.filter((name) => !held.has(name));
+    if (!drawing || nodes.length < 3 || free.length === 0) return undefined;
+    const id = pick(random, free), at = extentsOf(drawing), [top, bottom] = at.get(id), { group, label = id, class: kindOf } = doc.nodes[id];
+    let added = 'added';
+    while (added in doc.nodes || added in doc.groups) added += 'x';
+    const pairs = nodes.flatMap((name) => { const [high, low] = at.get(name); return name === id ? [] : high >= bottom ? [[added, name]] : low <= top ? [[name, added]] : []; });
+    if (pairs.length === 0) return undefined;
+    dropNode(doc, id, ids);
+    doc.nodes[added] = { ...(group === undefined ? {} : { group }), label, ports: [], ...(kindOf === undefined ? {} : { class: kindOf }) };
+    const above = pick(random, pairs);
+    doc.placement = [...(doc.placement ?? []), { above }];
+    return { doc, target: `${id} for ${above.join(' above ')}` };
   }
   if (kind === 'nest-group') {
     // A new group in a new group round an old node, and the two in the old group of the node.

@@ -1,3 +1,4 @@
+import { placementErrors, isViolation } from '../../placement/measure.js';
 import { eps } from '../box.js';
 import { GAP, PAD } from '../grid/layout.js';
 import { separation } from '../frames.js';
@@ -89,6 +90,26 @@ export function stretch(stage: Stage, body: Body, by: Partial<Record<Face, numbe
 /** The effort of a drawing where some nodes only grew. While no other node moves, a grown one can shift its centre freely:
  * its linked ports count more. When others move, all motion counts. */
 export const pushOf = (others: Motion, grown: Motion) => others.nodes ? effort({ nodes: others.nodes + grown.nodes, way: others.way + grown.way }) : 0;
+
+/** The first missed requirement between the items that have a place. A statement on an item without one is not judged. */
+export function violation(stage: Stage): string | undefined {
+  const { net, bodies, pins } = stage;
+  return net.relations && placementErrors(net.relations, { items: [...bodies.values()], pins: [...pins.values()] }).find(isViolation);
+}
+
+/** Each requirement that the boxes break, with its items. */
+export function violations({ net, bodies, pins }: Stage): { ids: readonly string[]; error: string }[] {
+  const { relations } = net, scene = { items: [...bodies.values()], pins: [...pins.values()] };
+  return relations?.requirements.flatMap(r => { const error = placementErrors({ ...relations, requirements: [r] }, scene).find(isViolation); return error ? [{ ids: r.ids, error }] : []; }) ?? [];
+}
+
+/** The changes that break no required relation, or all of them when each one breaks one. A list goes through here before
+ * the cut to its best entries: a relation is a condition and no price. */
+export function eligible<T extends Change>(stage: Stage, list: readonly T[], done: (change: T) => Change = change => change): readonly T[] {
+  if (!stage.net.relations?.requirements.length || list.length < 2 || violation(stage)) return list;
+  const good = list.filter(change => !violation(apply(stage, done(change))));
+  return good.length ? good : list;
+}
 
 /** The parts of a growth that the left or the upper side takes, the best first. Two equal parts keep the centre. */
 const SHARES = [0.5, 1, 0, 0.75, 0.25];

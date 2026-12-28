@@ -71,10 +71,10 @@ function brokenRules(api, doc, next, saved, ids, origin, search) {
 
 /** The rows of one sheet, one for each edit. */
 export function measureEdits(api, file, text, full = true) {
-  const doc = api.parse(text), saved = api.saveAutoLayout(doc, api.autoLayout(doc).recommended.drawing), ids = api.linkIds(doc);
+  const doc = api.parse(text), { drawing } = api.autoLayout(doc).recommended, saved = api.saveAutoLayout(doc, drawing), ids = api.linkIds(doc);
   const rows = EDITS.flatMap((kind) => {
     // An exception that no step expects is one ERROR row: it hides no other edit of the sheet.
-    try { return measureEdit(api, file, doc, saved, ids, kind, full); }
+    try { return measureEdit(api, file, doc, { drawing, saved, ids }, kind, full); }
     catch (error) { return [{ file, edit: kind, target: '-', result: 'ERROR', reason: String(error?.stack ?? error) }]; }
   });
   // A joined edit has the single edits of the same sheet, so their rows have the answer for each part.
@@ -82,8 +82,8 @@ export function measureEdits(api, file, text, full = true) {
   return rows.map(({ parts, ...row }) => (parts?.every((kind) => inPlace.has(kind)) && !inPlace.has(row.edit) && row.result !== 'ERROR' ? { ...row, worse: 'yes' } : row));
 }
 
-function measureEdit(api, file, doc, saved, ids, kind, full) {
-  const change = edited(doc, kind, file, ids);
+function measureEdit(api, file, doc, { drawing, saved, ids }, kind, full) {
+  const change = edited(doc, kind, file, ids, drawing);
   if (change === undefined) return [];
   // Through the text form, as a person would give it.
   const next = api.parse(api.stringifyInput(change.doc)), row = { file, edit: kind, target: change.target, parts: change.parts, reason: '-' };

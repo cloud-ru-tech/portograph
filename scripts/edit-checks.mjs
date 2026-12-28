@@ -8,7 +8,7 @@
  *   need        A result at level 2 without a gain has no valid drawing at level 1, not with a longer search either. Or it has less motion
  *               than that one and leaves alone all that the edit did not change (`leavesAlone`).
  *   links       The added and removed links of the report are the ones of the edit.
- *   preference  Each preferred relation that the drawing at level 1 keeps holds in the result.
+ *   preference  Each preferred relation that the drawing at level 1 keeps holds in a result at level 2, with a gain or without one.
  *   report      Each added, removed or changed object, port and route is in the report with its places, and nothing in the report is
  *               unchanged or unknown.
  *
@@ -187,6 +187,9 @@ function reportProblems(edit) {
   wrong('port', report.movedPorts, (p) => placed(p.from, oldPins.get(p.id)) && placed(p.to, pins.get(p.id)) && p.from.side === oldPins.get(p.id).side && p.to.side === pins.get(p.id).side);
   for (const p of report.movedPorts) if ((p.cause === 'spare') !== (!oldPins.get(p.id)?.active && !!pins.get(p.id)?.active)) found.push(`port ${p.id} has the cause ${p.cause}`);
 
+  // At level 1 no linked port moves but the ones of an edited object, so the edit is the cause.
+  for (const p of report.movedPorts) if (p.cause === 'relaxed' && report.level === 1) found.push(`port ${p.id} has the cause relaxed at level 1`);
+
   const was = routesOf(doc, ids, old), now = routesOf(next, nextIds, drawing), added = new Set(report.added.links), listed = new Set(report.reroutedLinks.map((l) => l.id));
   // Which links are new is the check `links`. A link with more than one possible old route can be in the list or not.
   compare('link', nextIds.filter((id, i) => {
@@ -231,9 +234,10 @@ export function editProblems(api, edit, levelOne) {
   const first = report.level === 2 && !report.gain ? levelOne(LONGER) : undefined;
   if (first && !(motionOf(old, drawing) < motionOf(old, first) && leavesAlone(edit))) add('need', ['a longer search finds a valid drawing at level 1']);
   add('links', linkProblems(edit));
-  if (report.gain && next.placement?.some((relation) => relation.strength === 'preferred')) {
+  if (report.level === 2 && next.placement?.some((relation) => relation.strength === 'preferred')) {
     const held = (d) => new Map(api.placementReport(next, d).map((r) => [JSON.stringify([r.operator, r.ids]), r.held])), after = held(drawing), base = levelOne(1);
-    add('preference', base ? [...held(base)].filter(([key, holds]) => holds && !after.get(key)).map(([key]) => `${key} no longer holds`) : ['a gain without a valid drawing at level 1']);
+    if (base) add('preference', [...held(base)].filter(([key, holds]) => holds && !after.get(key)).map(([key]) => `${key} no longer holds`));
+    else if (report.gain) add('preference', ['a gain without a valid drawing at level 1']);
   }
   add('report', reportProblems(edit));
   return found;

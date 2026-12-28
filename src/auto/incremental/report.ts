@@ -125,7 +125,7 @@ export function describe(net: Network, old: Drawing, next: Drawing, match: Match
     const from = { side: was.side, ...center(was) }, to = { side: p.side, ...center(p) }, a = match.bodies.get(p.owner), b = bodies.get(p.owner)!;
     // The way of a node that kept its size is the way of its ports.
     const way = a && a.w === b.w && a.h === b.h ? { x: b.x - a.x, y: b.y - a.y } : { x: 0, y: 0 };
-    if (from.side !== to.side || !near({ x: from.x + way.x, y: from.y + way.y }, to)) movedPorts.push({ id: p.id, from, to, cause: edit.spare.has(p.id) ? 'spare' : causes.ports.get(p.id) ?? (was.active ? 'relaxed' : 'grown') });
+    if (from.side !== to.side || !near({ x: from.x + way.x, y: from.y + way.y }, to)) movedPorts.push({ id: p.id, from, to, cause: edit.spare.has(p.id) ? 'spare' : causes.ports.get(p.id) ?? (edit.touched.has(p.owner) ? 'edited' : was.active ? 'relaxed' : 'grown') });
   }
   const reroutedLinks = [...after].sort(([a], [b]) => a < b ? -1 : 1).flatMap(([id, route]) => {
     const was = before.get(match.partners.get(id) ?? '');

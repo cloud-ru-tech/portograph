@@ -14,8 +14,8 @@ import type { Match } from './match.js';
 import type { Relax } from './relax.js';
 import type { LinkCause, PortCause } from './report.js';
 import { inLine, seatOptions, segment, type Aim } from './seats.js';
-import { apply, GAPS, holds, hull, membersOf, motion, outline, pinsOf, pushOf, rooms, type Motion, type Stage } from './stage.js';
-import { lineFault, seatUnit, spotsFor, unitOf, violations, type Far, type Unit } from './units.js';
+import { apply, eligible, GAPS, holds, hull, membersOf, motion, outline, pinsOf, pushOf, rooms, violation, violations, type Motion, type Stage } from './stage.js';
+import { lineFault, seatUnit, spotsFor, unitOf, type Far, type Places, type Spot, type Unit } from './units.js';
 import { captioned, drawWire, fits, type WireWork } from './wires.js';
 import type { Body, Drawing, Network, Pin, Point, Terminal, Wire } from '../types.js';
 
@@ -33,7 +33,7 @@ export type Choice = ReadonlyMap<string, number>;
 /** What stands and what is open before the first choice. */
 export interface Task { net: Network; old: Drawing; match: Match; kept: Kept; units: readonly Unit[]; released: ReadonlySet<string>; anywhere: boolean; unit: number; outward: boolean;
   /** The places of an object, by the choices before it: many drawings of one search differ only after them. */
-  places: Map<string, ReturnType<typeof spotsFor>> }
+  places: Map<string, Places> }
 export function taskOf(net: Network, old: Drawing, match: Match, kept: Kept, { released, anywhere = false }: Relax, unit: number, outward: boolean): Task {
   const roots = net.items.filter(b => !kept.stage.bodies.has(b.id) && (b.parent === undefined || kept.stage.bodies.has(b.parent)));
   return { net, old, match, kept, units: roots.map(root => unitOf(net, root)), released, anywhere, unit, outward, places: new Map() };
@@ -72,21 +72,25 @@ export function propose({ net, old, match, kept, units, released, anywhere, unit
   const left = (group: string | undefined) => old.items.filter(b => b.kind !== 'mesh' && b.parent === group && kept.stage.bodies.get(b.id)?.parent !== group).map(center);
   const waiting = [...units], spots = new Map<string, ReturnType<typeof center>>();
   let before = '';
-  const variantOf = (u: Unit) => picked('variant ' + u.root.id, [[0, outward], [1, outward], [0, !outward]] as const)!;
+  const variants = [[0, outward], [1, outward], [0, !outward]] as const, variantOf = (u: Unit) => picked('variant ' + u.root.id, variants)!;
   while (waiting.length) {
     // The object with the most links to standing objects first. Ties go by the order of the network, which is by id.
     const next = waiting.reduce((a, b) => farOf(b).length > farOf(a).length ? b : a), id = next.root.id, far = farOf(next);
     waiting.splice(waiting.indexOf(next), 1);
     const was = released.has(id) ? old.items.find(b => b.id === id) : undefined;
-    const { spots: found, refused } = places.get(before) ?? spotsFor(stage, next, far, unit, SPOTS, outward, was && center(was), anywhere ? left(next.root.parent) : undefined);
-    places.set(before, { spots: found, refused });
+    const here = stage, seatAt = (spot: Spot, [variant, turned]: typeof variants[number]) => settle(moves ? apply(here, spot) : here, next, seatUnit(net, next, far, spot.at, variant, turned));
+    /** Why the unit cannot stand at a place in any variant: no room for its final size, or a relation of it or of what is in it. */
+    const misfit = (spot: Spot) => {
+      const tried = variants.map(v => { const seated = seatAt(spot, v); return typeof seated === 'string' ? seated : violation(seated); });
+      return tried.every(why => why !== undefined) ? tried[0] : undefined;
+    };
+    const { spots: found, refused } = places.get(before) ?? places.set(before, spotsFor(stage, next, far, unit, SPOTS, outward, was && center(was), misfit, anywhere ? left(next.root.parent) : undefined)).get(before)!;
     const spot = picked('place ' + id, found);
     const where = next.root.parent === undefined ? 'on the sheet' : 'in group ' + next.root.parent;
     const none = (why: string) => { errors.push(`No free place for ${next.root.kind} ${id} ${where}: ${why}`); faults.push(new Set([id, ...beside(id)])); before += JSON.stringify([id, 'none']); };
     if (!spot) { none(refused.slice(0, 3).join(', ') || 'no candidate'); continue; }
-    const [variant, turned] = variantOf(next), seats = seatUnit(net, next, far, spot.at, variant, turned);
+    const seated = seatAt(spot, variantOf(next));
     if (moves) stage = apply(stage, spot);
-    const seated = settle(stage, next, seats);
     if (typeof seated === 'string') { none(seated); continue; }
     stage = seated;
     spots.set(id, spot.at);
@@ -99,7 +103,7 @@ export function propose({ net, old, match, kept, units, released, anywhere, unit
   // Linked ports first: an idle one takes the room that stays.
   const loose = [...kept.loose].sort((a, b) => Number(b.pin.active) - Number(a.pin.active));
   for (const { pin, old: was } of loose) {
-    const body = stage.bodies.get(pin.owner)!, options = seatOptions(stage, body, pin, aimsOf(pin), unit, outward, was).slice(0, pin.active ? SEATS : 1);
+    const body = stage.bodies.get(pin.owner)!, options = eligible(stage, seatOptions(stage, body, pin, aimsOf(pin), unit, outward, was), o => ({ bodies: o.bodies, pins: [...o.pins, o.seat, ...o.yielded] })).slice(0, pin.active ? SEATS : 1);
     const option = pin.active ? picked('seat ' + pin.id, options) : options[0];
     if (!option) {
       const linked = pinsOf(stage, body.id).filter(p => p.active).map(p => p.id);

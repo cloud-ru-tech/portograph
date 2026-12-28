@@ -40,7 +40,7 @@ type Better = (a: Drawn, b: Drawn) => boolean;
 
 /** Everything that the searches of one edit share. */
 interface Edit { net: Network; old: Drawing; match: Match; unit: number; outward: boolean; work: IncrementalReport['work'] }
-/** `crowded`: an object of the edit had no place beside the others in one of the drawings.
+/** `crowded`: an object of the edit had no place beside the others that meets every condition, in one of the drawings.
  * `anywhere`: `best` comes from the search in all free room (`Relax.anywhere`). */
 interface Found { best?: Drawn; trials: Drawn[]; reasons: string[]; kept: Kept; crowded?: boolean; anywhere?: boolean }
 
@@ -104,7 +104,7 @@ function search(edit: Edit, relax: Relax, better: Better, proposals: number, sca
     }
   }
   work.proposals += count; work.wires += wires.wires; work.scans += wires.scans; work.exhausted += wires.exhausted;
-  return { ...(best ? { best } : {}), trials, reasons: [...reasons], kept, crowded: [...tasks.values()].some(t => [...t.places.values()].some(p => !p.spots.length)) };
+  return { ...(best ? { best } : {}), trials, reasons: [...reasons], kept, crowded: [...tasks.values()].some(t => [...t.places.values()].some(p => p.crowded)) };
 }
 
 /**
@@ -147,8 +147,8 @@ function atPlace(edit: Edit, proposals: number, scans: number): Found {
 }
 
 /** The drawing with the least motion: at level 1, or at the first step of level 2 that has one. An object in the free room
- * of its frame can go far from its old place. Then a drawing of level 2 comes first when it moves less and leaves alone all
- * that the author did not change. */
+ * of its frame can go far from its old place. Then a drawing of level 2 comes first when it moves less, leaves alone all that
+ * the author did not change, and keeps the preferred relations of the first one. */
 function standing(net: Network, old: Drawing, contents?: Contents) {
   const edit = editOf(net, old, contents), still = atPlace(edit, PROPOSALS, SCANS), { kept, anywhere } = still;
   let { reasons } = still;
@@ -157,7 +157,7 @@ function standing(net: Network, old: Drawing, contents?: Contents) {
   const spent = edit.work.scans, left = () => REPAIR_SCANS - (edit.work.scans - spent);
   for (const step of repairs(nearby(net, old, edit.match, kept))) {
     const found = step.flatMap(relax => edit.work.scans < LAST_SCANS ? search(edit, relax, calmer(edit), PROPOSALS, left()) : []), better = calmer(edit);
-    const valid = best ? found.flatMap(f => f.trials).filter(d => effort(d.moved) < effort(best.moved) && leavesAlone(edit.match, d.drawing)) : found.flatMap(f => f.best ?? []);
+    const valid = best ? found.flatMap(f => f.trials).filter(d => effort(d.moved) < effort(best.moved) && leavesAlone(edit.match, d.drawing) && keepsPreferences(net, best.drawing, d.drawing)) : found.flatMap(f => f.best ?? []);
     const base = valid.reduce<Drawn | undefined>((a, b) => a && !better(b, a) ? a : b, undefined);
     if (base) return { edit, kept, base, level: 2 as const, reasons, anywhere: false };
     // The reasons that stay when more objects may move are the ones that a reader can act on.

@@ -42,12 +42,13 @@ stdout writes no saved layout, so set `--save-layout` to keep the chain of edits
 
 ## What can change
 
-- A new node or group takes free space near its neighbours. When there is none, it takes any other free room
-  in its group.
+- A new node or group takes free space near its neighbours. When no place there is free and meets the required
+  relations, it takes any other free room in its group.
 - A node that the edit puts in another group, or in a new group or duo, stays when its old place is good there.
   Else it looks for a place as a new node does. When that place is only in the free room of the group, a drawing
   of level 2 comes first if it has less motion and leaves alone all that the edit does not change: no such node,
-  frame, bus or port with a link moves. A frame can still grow round its old place.
+  frame, bus or port with a link moves, and it keeps
+  the preferred relations of the first drawing. A frame can still grow round its old place.
 - A new port takes a free place on its node. The node box can grow for it. An idle port, one without
   a link, can give its place to it.
 - A frame grows when this moves no sibling.
@@ -165,7 +166,7 @@ in `source` and these fields:
 | `added`, `removed` | The ids of `nodes`, `groups`, `ports` and `links`: in the edited topology for `added`, in the previous one for `removed`. |
 | `movedNodes` | `id`, the old centre `from`, the new centre `to` and `distance` in px. A node that grew on one side is here too. |
 | `resized` | `id`, `kind` and the sizes `from` and `to`. A moved group or bus is here too. |
-| `movedPorts` | `id`, `from` and `to` with `side`, `x` and `y`, and `cause`: `spare` for the first link of an idle port, `edited`, `grown` for an idle port on a box that grew, `yielded` for an idle port that gave its place to a linked one, or `relaxed` for a linked port at level 2. A port that only went with its node is not here. |
+| `movedPorts` | `id`, `from` and `to` with `side`, `x` and `y`, and `cause`: `spare` for the first link of an idle port, `edited` when the edit changed the port, its link or its node, `grown` for an idle port on a box that grew, `yielded` for an idle port that gave its place to a linked one, or `relaxed` for another linked port, at level 2 only. A port that only went with its node is not here. |
 | `reroutedLinks` | `id` and `cause`: `new`, `edited`, `obstructed` or `relaxed` for a link of a moved object. New links are in this list. A link in a mesh bus is here when a tap of its two nodes changed. A link whose picture is the same is not here, also when it turned round. |
 | `unreliable` | `kind`, `id` and `reason` for each name that the layout did not reuse. |
 | `crossings` | `before` and `after`. |

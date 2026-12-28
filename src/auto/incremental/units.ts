@@ -1,10 +1,9 @@
-import { placementErrors, isViolation } from '../../placement/measure.js';
 import { enters } from '../box.js';
 import { placeGrid } from '../grid.js';
 import { center, placeScene } from '../place.js';
 import { expand, overlaps } from '../routing/labels.js';
 import { crosses, segment } from './seats.js';
-import { apply, bottom, GAPS, hull, INNER, membersOf, motion, outline, right, rooms, type Change, type Stage } from './stage.js';
+import { apply, bottom, GAPS, hull, INNER, membersOf, motion, outline, right, rooms, violation, type Change, type Stage } from './stage.js';
 import type { Body, Cable, Item, Network, Pin, Placement, Point, Rect, Terminal } from '../types.js';
 
 /** A new item with everything in it. All its boxes are new, so it gets its place as one block. */
@@ -104,14 +103,18 @@ export function lineFault(box: Rect, others: readonly Rect[]): 0 | 1 | 2 {
   return fault;
 }
 
+/** The places of a unit, the best first, and why others were refused. */
+export interface Places { spots: Spot[]; crowded: boolean; refused: string[] }
 /** The best places for a unit in its parent, for the whole-drawing comparison, and why other places were refused.
  *
  * The candidates stand in line with the far ends and with the members of the frame, or beside them at a fixed gap. A
  * place never moves an object: it is free, or the frame grows into free space (`hold`). The estimate only orders the
  * candidates; the caller draws each one in full and compares the drawings. At level 2 the neighbours of a place can
- * shift, and a place with less motion comes first. `was` is the old centre of a released object. With `left`, the old
- * centres of the objects that are not in the frame now, an object without a place looks at all free room of its frame. */
-export function spotsFor(stage: Stage, unit: Unit, far: readonly Far[], unitSize: number, limit: number, outward: boolean, was: Point | undefined, left?: readonly Point[]): { spots: Spot[]; refused: string[] } {
+ * shift, and a place with less motion comes first. `was` is the old centre of a released object.
+ * `misfit`: why the whole unit cannot stand at a place, in its final size. `crowded`: no place near the others meets every
+ * condition. With `left`, the old centres of the objects that are not in the frame now, such an object looks at all free
+ * room of its frame. */
+export function spotsFor(stage: Stage, unit: Unit, far: readonly Far[], unitSize: number, limit: number, outward: boolean, was: Point | undefined, misfit: (spot: Spot) => string | undefined, left?: readonly Point[]): Places {
   const { net } = stage, parent = unit.root.parent, frame = parent === undefined ? undefined : stage.bodies.get(parent);
   const siblings = membersOf(stage, parent), refused = new Map<string, number>();
   const start = far.length ? { x: far.reduce((n, f) => n + f.at.x, 0) / far.length, y: far.reduce((n, f) => n + f.at.y, 0) / far.length }
@@ -135,11 +138,12 @@ export function spotsFor(stage: Stage, unit: Unit, far: readonly Far[], unitSize
     const xs = new Set<number>(was ? [start.x, was.x] : [start.x]), ys = new Set<number>(was ? [start.y, was.y] : [start.y]);
     for (const f of far) { xs.add(f.at.x); ys.add(f.at.y); }
     for (const b of mates) ys.add(center(b).y);
-    if (free) for (const p of left!) { xs.add(p.x); ys.add(p.y); }
+    const room = { x: new Set<number>(), y: new Set<number>() };
+    if (free) for (const p of left!) { room.x.add(p.x); room.y.add(p.y); }
     if (free && frame) for (const s of sizes) {
-      xs.add(frame.x + INNER + s.left + s.w / 2); xs.add(right(frame) - INNER - s.right - s.w / 2);
-      for (const y of [frame.y + INNER, bottom(frame.titleBox) + 4]) ys.add(y + s.top + s.h / 2);
-      for (const y of [bottom(frame) - INNER, frame.titleBox.y - 4]) ys.add(y - s.bottom - s.h / 2);
+      room.x.add(frame.x + INNER + s.left + s.w / 2); room.x.add(right(frame) - INNER - s.right - s.w / 2);
+      for (const y of [frame.y + INNER, bottom(frame.titleBox) + 4]) room.y.add(y + s.top + s.h / 2);
+      for (const y of [bottom(frame) - INNER, frame.titleBox.y - 4]) room.y.add(y - s.bottom - s.h / 2);
     }
     if (frame) { xs.add(center(frame).x); ys.add(center(frame).y); }
     for (const { b, box } of around) {
@@ -157,16 +161,16 @@ export function spotsFor(stage: Stage, unit: Unit, far: readonly Far[], unitSize
     // without end, also those nearest to the frame. Equal distances go by the coordinate.
     const nearest = (values: Set<number>, to: number, count: number) => [...values].sort((a, b) => Math.abs(a - to) - Math.abs(b - to) || a - b).slice(0, count);
     const home = frame ? center(frame) : start;
-    const near = (values: Set<number>, axis: 'x' | 'y') => stage.give ? new Set([...nearest(values, start[axis], 24), ...nearest(values, home[axis], 12)]) : nearest(values, start[axis], 70);
+    const near = (values: Set<number>, axis: 'x' | 'y') => new Set([...nearest(values, start[axis], stage.give ? 24 : 70), ...(stage.give ? nearest(values, home[axis], 12) : []), ...room[axis]]);
     for (const x of near(xs, 'x')) for (const y of near(ys, 'y')) {
       const key = x + ',' + y;
       if (tried.has(key)) continue;
       const s = sizeAt({ x, y }), body = { x: x - s.w / 2, y: y - s.h / 2, w: s.w, h: s.h };
       const box = { x: body.x - s.left, y: body.y - s.top, w: s.w + s.left + s.right, h: s.h + s.top + s.bottom };
-      const room = rooms(stage, parent, box, gap);
-      if (typeof room === 'string') { refused.set(room, (refused.get(room) ?? 0) + 1); continue; }
+      const ways = rooms(stage, parent, box, gap);
+      if (typeof ways === 'string') { refused.set(ways, (refused.get(ways) ?? 0) + 1); continue; }
       tried.add(key);
-      for (const change of room) {
+      for (const change of ways) {
       const grown = hull([everything, box, ...change.bodies]);
       const { nodes, way } = motion(stage, change);
       // A released object leaves its old place only for a better one.
@@ -194,24 +198,30 @@ export function spotsFor(stage: Stage, unit: Unit, far: readonly Far[], unitSize
       }
     }
   });
+  /** The best places apart from each other. `whole`: only places for the whole unit. */
+  const best = (whole: boolean): Spot[] => {
+    found.sort((a, b) => a.score - b.score || a.at.x - b.at.x || a.at.y - b.at.y);
+    const spots: Spot[] = [], taken: Point[] = [];
+    // Half of the places can stand out of line, so that a place in line always takes part when there is one.
+    let loose = 0;
+    for (const { at, change, fault } of found) {
+      if (spots.length === limit) break;
+      if (fault === 2 && loose >= limit / 2) continue;
+      if (taken.some(p => Math.abs(p.x - at.x) < most.w / 2 && Math.abs(p.y - at.y) < most.h / 2)) continue;
+      const spot = { at, ...change }, broken = relationFault(stage, unit, change, at, sizeAt(at)) ?? (whole ? misfit(spot) : undefined);
+      if (broken) { refused.set(broken, (refused.get(broken) ?? 0) + 1); continue; }
+      taken.push(at);
+      if (fault === 2) loose++;
+      spots.push(spot);
+    }
+    return spots;
+  };
   look(false);
-  // Nothing beside the members. The frame can still have room that no member points to.
-  if (!found.length && left) look(true);
-  found.sort((a, b) => a.score - b.score || a.at.x - b.at.x || a.at.y - b.at.y);
-  const spots: Spot[] = [], taken: Point[] = [];
-  // Half of the places can stand out of line, so that a place in line always takes part when there is one.
-  let loose = 0;
-  for (const { at, change, fault } of found) {
-    if (spots.length === limit) break;
-    if (fault === 2 && loose >= limit / 2) continue;
-    if (taken.some(p => Math.abs(p.x - at.x) < most.w / 2 && Math.abs(p.y - at.y) < most.h / 2)) continue;
-    const broken = relationFault(stage, unit, change, at, sizeAt(at));
-    if (broken) { refused.set(broken, (refused.get(broken) ?? 0) + 1); continue; }
-    taken.push(at);
-    if (fault === 2) loose++;
-    spots.push({ at, ...change });
-  }
-  return { spots, refused: [...refused].sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1)).map(([text]) => text) };
+  let spots = best(false);
+  const crowded = spots.every(misfit);
+  // No place beside the members meets every condition. The frame can still have room that no member points to.
+  if (crowded && left) { look(true); spots = best(true); }
+  return { spots, crowded, refused: [...refused].sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1)).map(([text]) => text) };
 }
 
 const touches = (points: readonly Point[], r: Rect) => points.some((q, i) => i > 0 && enters(segment(points[i - 1]!, q), r));
@@ -225,16 +235,4 @@ function relationFault(stage: Stage, unit: Unit, change: Change, at: Point, size
   const height = { y: body.y - size.top, h: size.h + size.top + size.bottom };
   const own = net.pins.filter(p => p.owner === root.id).map((p): Terminal => ({ ...p, side: 'N', x: at.x, w: 1, ...height }));
   return violation(apply(next, { bodies: [body], pins: own }));
-}
-
-/** The first missed requirement between the items that have a place. A statement on an item without one is not judged. */
-export function violation(stage: Stage): string | undefined {
-  const { net, bodies, pins } = stage;
-  return net.relations && placementErrors(net.relations, { items: [...bodies.values()], pins: [...pins.values()] }).find(isViolation);
-}
-
-/** Each requirement that the boxes break, with its items. */
-export function violations({ net, bodies, pins }: Stage): { ids: readonly string[]; error: string }[] {
-  const { relations } = net, scene = { items: [...bodies.values()], pins: [...pins.values()] };
-  return relations?.requirements.flatMap(r => { const error = placementErrors({ ...relations, requirements: [r] }, scene).find(isViolation); return error ? [{ ids: r.ids, error }] : []; }) ?? [];
 }

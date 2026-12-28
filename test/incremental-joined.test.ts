@@ -2,7 +2,7 @@
 // the corrections, but the ones that say so.
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { autoLayout, linkIds, parseTopology, restoreFinalLayout, saveAutoLayout, stringifyInput, type IncrementalReport } from '../src/index.js';
+import { autoLayout, linkIds, parseTopology, placementReport, restoreFinalLayout, saveAutoLayout, stringifyInput, type IncrementalReport } from '../src/index.js';
 import { makeNetwork } from '../src/auto/index.js';
 import { levelOne } from '../src/auto/incremental/index.js';
 import { matchPrevious } from '../src/auto/incremental/match.js';
@@ -65,7 +65,7 @@ describe('independent changes that each need another choice than the first', () 
 });
 
 describe('an object of the edit without a place beside the others', () => {
-  const edit = (name: string, change: (d: InputDocument) => void) => { const d = parseTopology(readFileSync(`goldens/synthetic/${name}.yaml`, 'utf8')), next = structuredClone(d); change(next); return redraw(parseTopology(stringifyInput(next)), saveAutoLayout(d, drawn(d))).report; };
+  const edit = (name: string, change: (d: InputDocument) => void, look?: (d: InputDocument, drawing: Drawing) => void) => { const d = parseTopology(readFileSync(`goldens/synthetic/${name}.yaml`, 'utf8')), next = structuredClone(d); change(next); const read = parseTopology(stringifyInput(next)), { drawing, report } = redraw(read, saveAutoLayout(d, drawn(d))); look?.(read, drawing); return report; };
   it('takes the room that another object of the edit left, and no other node moves', () => {
     const report = edit('a-refused-reseat-restores-its-frames', d => {
       d.nodes.l0!.group = 'eastc';
@@ -83,17 +83,67 @@ describe('an object of the edit without a place beside the others', () => {
     expect(report.level).toBe(1);
     expect(report.movedNodes.map(n => n.id)).toEqual([target.split(' ')[0]]);
   });
+  // Places near the edit are free, but no one of them meets the required relation. The place of the removed node does.
+  it.each([
+    ['another group', '{a: {group: h}, b: {group: g}, c: {group: h}, d: {group: g}, e: {group: h}}', 'b: {group: g}', 'z: {group: g}', '[a, b], ', '[z, c]'],
+    ['the same group', '{a: {group: h}, b: {group: g}, c: {group: h}, d: {group: g}}', 'c: {group: h}', 'z: {group: h}', '[a, c], ', '[b, z]'],
+  ])('takes the free room when only a place there meets a required relation: to a node of %s', (_name, nodes, gone, added, link, above) => {
+    const text = `sheet: {flow: TB}\ngroups: {g: {}, h: {}}\nnodes: ${nodes}\nlinks: [[a, b], [a, c], [a, d]${nodes.includes('e:') ? ', [a, e]' : ''}]`, d = doc(text);
+    const { report } = redraw(doc(`${text.replace(gone, added).replace(link, '')}\nplacement: [{above: ${above}}]`), saveAutoLayout(d, drawn(d)));
+    expect(report).toMatchObject({ level: 1, added: { nodes: ['z'] }, movedNodes: [], movedPorts: [], reroutedLinks: [] });
+  });
   // The free room is 233 px away here. Level 2 moves one of the two nodes by 17 px, and nothing that the author did not change.
   it('stays near its old place when level 2 moves only that object, and less', () => {
     const report = edit('a-member-widened-after-pack', d => { d.duos = { pair: { nodes: ['core1', 'core2'], label: 'Pair' } } as InputDocument['duos']; });
     expect(report).toMatchObject({ level: 2, movedNodes: [{ id: 'core1' }] });
     expect(report.movedNodes[0]!.distance).toBeLessThan(20);
   });
+  it('gives up no preferred relation of the drawing in the free room for less motion', () => {
+    const report = edit('a-member-widened-after-pack', d => {
+      d.duos = { pair: { nodes: ['core1', 'core2'], label: 'Pair' } } as InputDocument['duos'];
+      d.placement = [{ sameRow: ['core2', 'core1'], strength: 'preferred' }];
+    }, (d, drawing) => expect(placementReport(d, drawing)).toMatchObject([{ held: true }]));
+    expect(report.movedNodes.map(n => n.id)).toEqual(['core1']);
+  });
   it('is in reach of the search that the edit corpus takes as the proof of level 2', () => {
     const d = parseTopology(readFileSync('goldens/synthetic/a-member-widened-after-pack.yaml', 'utf8')), next = structuredClone(d);
     next.duos = { pair: { nodes: ['core1', 'core2'], label: 'Pair' } } as InputDocument['duos'];
     const contents = (doc: InputDocument) => new Map(doc.links.map((link, i) => [linkIds(doc)[i]!, JSON.stringify(linkContent(link))]));
     expect(levelOne(orderForSearch(makeNetwork(parseTopology(stringifyInput(next)))), drawn(d), { now: contents(next), was: contents(d) })).toBeDefined();
+  });
+});
+
+describe('a required relation and a list that a search cuts to its best entries', () => {
+  // The first entries of each list break the relation here, and one after them holds it.
+  it('gives a new port a seat that holds it', () => {
+    const text = (ports: string) => `sheet: {flow: LR}\ngroups: {g: {}}\nnodes: {a: {ports: [${ports}]}, b: {group: g}, c: {group: g}, d: {group: g}}\nlinks: [[a, b], [a, c], [b, d], [a, c]]`, d = doc(text(''));
+    const { report } = redraw(doc(text('{name: r, label: s1/0/24}') + '\nplacement: [{above: [a, b]}]'), saveAutoLayout(d, drawn(d)));
+    expect(report).toMatchObject({ level: 1, movedNodes: [], reroutedLinks: [] });
+  });
+  it.each([['[a, b]', 1], ['[b, a]', -1]])('lets a box grow away from the other node: above %s', (above, side) => {
+    const text = (label: string) => `nodes: {a: {label: "${label}"}, b: {}}\nlinks: []\nplacement: [{above: ${above}}]`, d = doc(text('a')), old = drawn(d);
+    const at: Record<string, [number, number]> = { a: [0, 0], b: [250, side * old.items.find(b => b.id === 'b')!.h] };
+    for (const b of old.items) { const [x, y] = at[b.id]!; b.titleBox.x += x - b.x; b.titleBox.y += y - b.y; b.x = x; b.y = y; }
+    old.canvas = { x: -400, y: -300, w: 1100, h: 800 };
+    const { report } = redraw(doc(text('abcdefg\\nb\\nc\\nd')), saveAutoLayout(d, old));
+    expect(report.level).toBe(1);
+    expect(report.movedNodes.map(n => n.id)).toEqual(['a']);
+  });
+  it('opens the gap for a label at a frame that takes the whole row with it', () => {
+    const text = (label: string) => `sheet: {flow: TB}\ngroups: {g2: {}, g1: {parent: g2}, h2: {}, h1: {parent: h2}}\nnodes: {a: {group: g1}, c: {}, b: {group: h1}, e: {group: h1}}\nlinks: [[a, b${label}]]\nplacement: [{sameRow: [a, c]}, {sameRow: [b, e]}]`, d = doc(text(''));
+    const { report } = redraw(doc(text(`, {label: "${Array(24).fill('x').join('\\n')}"}`)), saveAutoLayout(d, drawn(d)));
+    expect(report.level).toBe(2);
+    expect(report.movedNodes.map(n => n.id)).toEqual(['b', 'e']);
+  });
+});
+
+describe('the report of a linked port that is seated again', () => {
+  const text = 'groups: {g: {}, h: {}}\nnodes: {a: {group: g, ports: [p]}, b: {group: h, ports: [p]}, c: {group: g}}\nlinks: [[a.p, b.p]]';
+  it.each([['another group', text.replace('a: {group: g', 'a: {group: h')], ['a new duo', `${text}\nduos: {d: {nodes: [a, c], label: Pair}}`]])('gives the edit of its node as the cause: %s', (_name, next) => {
+    const d = doc(text), { report } = redraw(doc(next), saveAutoLayout(d, drawn(d)));
+    expect(report.level).toBe(1);
+    expect(report.movedPorts.find(p => p.id === 'a.p')?.cause).toBe('edited');
+    expect(report.movedPorts.map(p => p.cause)).not.toContain('relaxed');
   });
 });
 

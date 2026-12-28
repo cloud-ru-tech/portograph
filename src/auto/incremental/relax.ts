@@ -2,8 +2,7 @@ import { eps } from '../box.js';
 import { center } from '../place.js';
 import type { Kept } from './keep.js';
 import type { Match } from './match.js';
-import { holds, type Give } from './stage.js';
-import { violations } from './units.js';
+import { holds, violations, type Give } from './stage.js';
 import type { Drawing, Network, Rect } from '../types.js';
 
 /** What may move at level 2. `released` nodes give up their place; the others give `give` (R-e of the design). `firm`: at

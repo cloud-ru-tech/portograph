@@ -1232,9 +1232,11 @@ better drawing. When the first drawing fails, each step (growth, place, seat, re
 `mend.ts` corrects them together: faults that share no choice each walk through their own changes, one drawing tries the next
 change of all of them, and a change that removes its fault stays. The number of complete drawings has a fixed bound (R4). Level 1
 keeps each old node. A box grows on the sides without linked ports (`growths`); a port that gets its first link holds no side
-and takes its seat after that. When an object of the edit has no place beside the others, one more search of level 1 looks at all
+and takes its seat after that. A list of places, growths, seats or label gaps is cut to its best
+entries only after the required relations of each one are known (`eligible`, `spotsFor`). When an object of the edit has no place
+beside the others that meets every condition, one more search of level 1 looks at all
 free room of its frame (`anywhere`). The result is that drawing, or one of level 2 that moves less and leaves alone all that the author
-did not change (`leavesAlone`). When level 1 has no
+did not change (`leavesAlone`), and keeps the preferred relations of the first one. When level 1 has no
 valid drawing, level 2 relaxes the neighbourhood of the edit in three steps (`repairs`): boxes grow with their linked
 ports; the ends of a link part for its label (`gap.ts`); one node takes another place, or the nodes beside shift, or the
 frames beside shift as blocks. Among the drawings of a step the one with the least motion wins (`effort`). A wire between two ends that shifted together goes with them. A level 2

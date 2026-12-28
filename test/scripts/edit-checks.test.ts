@@ -105,6 +105,12 @@ describe('the rules of the edit corpus', () => {
     e.report.reroutedLinks.at(-1)!.cause = 'relaxed';
     expect(checks(e)).toEqual(['report']);
   });
+  it('find a linked port that is relaxed at level 1', () => {
+    const text = 'portograph: 3\ngroups: {g: {}, h: {}}\nnodes: {a: {group: g, ports: [p, q]}, b: {group: h, ports: [p]}, c: {group: g}}\nlinks: [[a.p, b.p]]', e = edit(text.replace('a: {group: g', 'a: {group: h'), [0], text);
+    expect([e.report.level, checks(e)]).toEqual([1, []]);
+    e.report.movedPorts.find(p => p.id === 'a.p')!.cause = 'relaxed';
+    expect(checks(e)).toEqual(['report']);
+  });
   it('take the removal of an idle port as a removal', () => {
     const sample = () => { const e = edit(base.replace('a: {ports: [p]}', 'a: {}'), [0, 1]), node = e.drawing.items.find(b => b.id === 'c')!, from = { x: node.x + node.w / 2, y: node.y + node.h / 2 }; return { e, node, from }; };
     const { e, node, from } = sample();
@@ -113,13 +119,19 @@ describe('the rules of the edit corpus', () => {
     e.report.movedNodes.push({ id: 'c', from, to: { ...from, x: from.x + 20 }, distance: 20 });
     expect(checks(e, (_more, firm) => firm ? e.drawing : undefined)).toEqual(['removal']);
   });
-  it('find a preferred relation that a gain gives up', () => {
+  it('find a preferred relation that a level 2 gives up, with a gain and without one', () => {
     const e = addition(), related = parse(base.replace('[b, c]', '[b, c], [a.p, c]') + '\nplacement: [{sameRow: [a, b, c], strength: preferred}]'), moved = structuredClone(e.drawing), at = e.drawing.items.find(b => b.id === 'a')!.y;
     for (const b of e.drawing.items) b.y = at;
     for (const b of moved.items) b.y = b.id === 'c' ? at + 200 : at;
     const result = { ...e, next: related, drawing: moved, report: { ...e.report, level: 2 as const, gain: { crossings: 3, detours: 0 } } };
     expect(checks(result, () => e.drawing)).toContain('preference');
     expect(checks({ ...result, drawing: e.drawing }, () => e.drawing)).not.toContain('preference');
+    const plain = { ...result, report: { ...result.report, gain: undefined } };
+    expect(checks(plain, () => e.drawing)).toContain('preference');
+    expect(checks({ ...plain, drawing: e.drawing }, () => e.drawing)).not.toContain('preference');
+    // Without a drawing at level 1 there is nothing to compare, and a gain is not possible.
+    expect(checks(plain)).not.toContain('preference');
+    expect(checks(result)).toContain('preference');
   });
   it('find a change that the report misses and a false one', () => {
     const e = addition(), other = addition();
