@@ -638,15 +638,28 @@ describe('the lines and labels of a draw.io file', () => {
     expect(drawioProblems(doc, lost, drawing)).toContainEqual(expect.stringMatching(/^link .* has another line in draw.io than in the drawing$/));
   });
 
-  it('needs the label as text on its own edge, relative and with no distance from the line', async () => {
+  it('needs the label as text on its own edge, relative', async () => {
     const { hiddenLabelSheet } = await import('../hidden-label-sheet.js');
     const { renderAutoDrawio } = await import('../../src/auto/index.js');
     const { doc, drawing } = hiddenLabelSheet(), xml = renderAutoDrawio(drawing), chip = xml.match(/<object id="pg-linkLabel~[^]*?<\/object>/)![0];
-    for (const [key, value] of [['parent', 'pg-layer~diagram'], ['label', ''], ['label', 'Other'], ['relative', '0'], ['y', '45']]) {
+    for (const [key, value] of [['parent', 'pg-layer~diagram'], ['label', ''], ['label', 'Other'], ['relative', '0']]) {
       const wrong = chip.replace(new RegExp(` ${key}="[^"]*"`), ` ${key}="${value}"`);
       expect(wrong).not.toBe(chip);
-      expect(drawioProblems(doc, xml.replace(chip, wrong), drawing), `${key}=${value}`).toEqual([`the label of ${link} is not its text on its own edge, relative and with y=0`]);
+      expect(drawioProblems(doc, xml.replace(chip, wrong), drawing), `${key}=${value}`).toEqual([`the label of ${link} is not its text on its own edge and relative`]);
     }
+  });
+
+  it('places the label at its distance from the line, and names a wrong side and a wrong turn', async () => {
+    const { hiddenLabelSheet } = await import('../hidden-label-sheet.js');
+    const { renderAutoDrawio } = await import('../../src/auto/index.js');
+    const { doc, drawing } = hiddenLabelSheet(), xml = renderAutoDrawio(drawing), chip = xml.match(/<object id="pg-linkLabel~[^]*?<\/object>/)![0];
+    const y = Number(chip.match(/ y="([^"]*)" width/)![1]), other = chip.replace(` y="${y}" width`, ` y="${-y}" width`);
+    expect(Math.abs(y)).toBeGreaterThan(5);
+    expect(drawioProblems(doc, xml.replace(chip, other), drawing)).toEqual([`the label of ${link} has another place in draw.io than in the drawing`]);
+    // The run goes straight down: draw.io would turn the label upside down against the drawing.
+    expect(chip).not.toContain('labelAutoRotate');
+    expect(drawioProblems(doc, xml.replace(chip, chip.replace('rotation=-90;', 'rotation=-90;labelAutoRotate=1;')), drawing)).toEqual([`the label of ${link} has another angle in draw.io than in the drawing`]);
+    expect(drawioProblems(doc, xml.replace(chip, chip.replace('rotation=-90;', 'rotation=-80;')), drawing)).toEqual([`the label of ${link} has another angle in draw.io than in the drawing`]);
   });
 
   it('follows a line in the order of travel, and lets a straight run have more points', async () => {

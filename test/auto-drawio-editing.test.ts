@@ -14,6 +14,7 @@ import type { Body, Drawing, Point, Rect, Terminal, Wire } from '../src/auto/typ
 import { boxBounds } from '../src/geometry/rotated-box.js';
 import { parse } from '../src/input.js';
 import { textLines } from '../src/auto/name-box.js';
+import { linkLabelPlace } from '../src/render/drawio-cells.js';
 import { edgeText } from '../src/render/port-text.js';
 import { hiddenLabelSheet } from './hidden-label-sheet.js';
 
@@ -302,19 +303,68 @@ describe('the corners of a link in draw.io', () => {
     // The angled bend makes the curve much shorter than the stored line, and the label stands away from the middle.
     const line = [p(140, 130), p(260, 210), p(140, 290)], label = { text: '10G', font: 9, weight: 400 as const, lineHeight: 11, w: 20, h: 11 };
     const flat = site({ ...wire('w', 'a.e', 'b.e', ...line), label, labelBox: { x: 165, y: 230, w: 20, h: 11 } });
-    const cell = link(exported(flat), 'w'), offset = Array.from(cell.geometry.getElementsByTagName('mxPoint')).find(e => e.getAttribute('as') === 'offset')!;
+    const cell = link(exported(flat), 'w'), run = Math.hypot(120, 80);
     expect(cell.style.rounded).toBe('1');
-    const at = along(line, Number(cell.geometry.getAttribute('x')));
-    expect(at.x + Number(offset.getAttribute('x'))).toBeCloseTo(175, 6);
-    expect(at.y + Number(offset.getAttribute('y'))).toBeCloseTo(235.5, 6);
+    // Its distance is at right angles to the second run, so it needs no offset.
+    const at = along(line, Number(cell.geometry.getAttribute('x'))), away = Number(cell.geometry.getAttribute('y'));
+    expect(at.x + away * 80 / run).toBeCloseTo(175, 6);
+    expect(at.y + away * 120 / run).toBeCloseTo(235.5, 6);
 
     // A turned label is a cell of its own. It stands on the second run, at 0.7 of it. Its offset goes to its corner.
     const chipBox = boxBounds({ x: 166, y: 260.5, w: 20, h: 11, rotation: -Math.atan2(80, 120) * 180 / Math.PI });
     const turned = site({ ...wire('w', 'a.e', 'b.e', ...line), label, labelBox: chipBox, labelSegment: 1 });
     const chip = exported(turned).get('pg-linkLabel~w')!, corner = chip.geometry.getElementsByTagName('mxPoint')[0]!;
-    const from = along(line, Number(chip.geometry.getAttribute('x')));
-    expect(from.x + Number(corner.getAttribute('x')) + 10).toBeCloseTo(176, 6);
-    expect(from.y + Number(corner.getAttribute('y')) + 5.5).toBeCloseTo(266, 6);
+    const from = along(line, Number(chip.geometry.getAttribute('x'))), gap = Number(chip.geometry.getAttribute('y'));
+    expect(from.x + gap * 80 / run + Number(corner.getAttribute('x')) + 10).toBeCloseTo(176, 6);
+    expect(from.y + gap * 120 / run + Number(corner.getAttribute('y')) + 5.5).toBeCloseTo(266, 6);
+  });
+
+  const text = { text: '10G', font: 9, weight: 400 as const, lineHeight: 11, w: 20, h: 11 };
+  /** The label of a link with its middle at `c`, on the run `segment` when it is turned: the keys that say how draw.io turns it. */
+  const labelled = (c: Point, segment: number | undefined, from: string, to: string, ...points: Point[]) => {
+    const w: Wire = { ...wire('w', from, to, ...points), label: text, labelBox: { x: c.x - 10, y: c.y - 5.5, w: 20, h: 11 } };
+    if (segment !== undefined) { w.labelSegment = segment; const { rotation } = labelArea(w)!; w.labelBox = boxBounds({ ...w.labelBox!, rotation }); }
+    const all = exported(site(w)), cell = all.get('pg-linkLabel~w') ?? link(all, 'w'), offset = Array.from(cell.geometry.getElementsByTagName('mxPoint')).find(e => e.getAttribute('as') === 'offset');
+    const half = cell.id === 'pg-linkLabel~w' ? [10, 5.5] as const : [0, 0] as const, n = (v: number) => Number(v.toFixed(6)) + 0;
+    return { turns: cell.style.labelAutoRotate === '1', y: n(Number(cell.geometry.getAttribute('y'))), rest: [n(Number(offset?.getAttribute('x') ?? 0) + half[0]), n(Number(offset?.getAttribute('y') ?? 0) + half[1])] };
+  };
+
+  it('turns a label with its link, and keeps its distance at right angles to the line', () => {
+    const E = [p(140, 130), p(300, 130)] as const, N = [p(100, 260), p(100, 160)] as const;
+    // A level label above a level line: the left side of a line drawn to the right, the right side of a line drawn to the left.
+    expect(labelled(p(220, 120), undefined, 'a.e', 'c.w', ...E)).toEqual({ turns: true, y: 10, rest: [0, 0] });
+    expect(labelled(p(220, 120), undefined, 'c.w', 'a.e', E[1], E[0])).toEqual({ turns: true, y: -10, rest: [0, 0] });
+    // A turned label on the left of a line straight up. The text goes up, as draw.io turns it.
+    expect(labelled(p(90.5, 210), 0, 'b.n', 'a.s', ...N)).toEqual({ turns: true, y: 9.5, rest: [0, 0] });
+    // A slanted line, in both directions.
+    const S = [p(100, 160), p(300, 130)] as const, L = Math.hypot(200, 30), above = p(200 - 9.5 * 30 / L, 145 - 9.5 * 200 / L);
+    expect(labelled(above, 0, 'a.s', 'c.w', ...S)).toEqual({ turns: true, y: 9.5, rest: [0, 0] });
+    expect(labelled(above, 0, 'c.w', 'a.s', S[1], S[0])).toEqual({ turns: true, y: -9.5, rest: [0, 0] });
+  });
+
+  it('gives no key to a label that draw.io would turn away from its drawn angle', () => {
+    // draw.io reads a line straight down from the top to the bottom, and the drawing never does.
+    expect(labelled(p(90.5, 210), 0, 'a.s', 'b.n', p(100, 160), p(100, 260))).toEqual({ turns: false, y: -9.5, rest: [0, 0] });
+    // Level text beside a vertical or a slanted line.
+    expect(labelled(p(85, 210), undefined, 'b.n', 'a.s', p(100, 260), p(100, 160)).turns).toBe(false);
+    expect(labelled(p(200, 120), undefined, 'a.s', 'c.w', p(100, 160), p(300, 130)).turns).toBe(false);
+  });
+
+  it('takes the run that draw.io takes on a line with corners', () => {
+    const line = [p(140, 130), p(260, 130), p(260, 290), p(140, 290)];
+    expect(labelled(p(250.5, 210), 1, 'a.e', 'b.e', ...line).turns).toBe(false);
+    expect(labelled(p(250.5, 210), 1, 'b.e', 'a.e', ...[...line].reverse())).toEqual({ turns: true, y: 9.5, rest: [0, 0] });
+    // Beside a corner: draw.io measures `y` from the run after the corner, and takes the angle of the first of the nearest runs.
+    expect(labelled(p(270, 120), undefined, 'a.e', 'b.e', ...line)).toEqual({ turns: true, y: 10, rest: [0, -10] });
+  });
+
+  it('has no distance and no wrong turn from a run of no length or from noise', () => {
+    const none = { x: 0, y: 0 };
+    expect(linkLabelPlace([p(0, 0), p(100, 0), p(100, 0), p(100, 50)], 0.2, { x: 0, y: -8 }, 0)).toEqual({ y: 8, rest: none, turns: true });
+    expect(linkLabelPlace([p(0, 0), p(100, 1e-12)], 0, { x: 0, y: -8 }, 0)).toEqual({ y: 8, rest: none, turns: true });
+    // A line up that leans to the left by noise is a line that draw.io reads downward.
+    expect(linkLabelPlace([p(0, 100), p(0, 0)], 0, none, -90).turns).toBe(true);
+    expect(linkLabelPlace([p(0, 100), p(-1e-9, 0)], 0, none, -90).turns).toBe(false);
   });
 
   it('gives an end dot the colour of its port', () => {

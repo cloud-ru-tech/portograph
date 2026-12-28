@@ -101,3 +101,39 @@ export const endMark = (dot: number | undefined, side: 'start' | 'end') => dot =
 
 /** The pin of a link end at a place on the cell that it attaches to. */
 export const pinned = (prefix: 'exit' | 'entry', [x, y]: Place) => ({ [`${prefix}X`]: x, [`${prefix}Y`]: y, [`${prefix}Perimeter`]: 0 });
+
+/** The point of a pin on the box of its cell. The draw.io line starts or ends there. */
+export const pinPoint = (box: Rect, [x, y]: Place): Point => ({ x: box.x + x * box.w, y: box.y + y * box.h });
+
+/** The largest difference in degrees between the drawn angle of a label and the angle of draw.io that no eye sees. */
+const SAME_ANGLE = 0.01;
+/**
+ * A link label as draw.io 33 places it. `line` is the line that the file gives, from pin to pin, `x` the place of the label on it
+ * (-1 to 1), `gap` the way from that place to the middle of the label, and `angle` the drawn angle.
+ * `y` is the part of the gap at right angles to the run, positive on the left of the way of travel: it turns with the link.
+ * `rest` is the part that `y` cannot hold. `turns` says that `labelAutoRotate` gives the drawn angle, so the key changes no picture.
+ * draw.io reads a label on a run straight down from the top to the bottom, and the drawing reads it from the bottom to the top.
+ */
+export function linkLabelPlace(line: readonly Point[], x: number, gap: Point, angle: number): { y: number; rest: Point; turns: boolean } {
+  const runs = line.slice(1).map((b, i) => { const a = line[i]!, dx = b.x - a.x, dy = b.y - a.y; return { a, dx, dy, length: Math.hypot(dx, dy) }; });
+  const starts = [0];
+  for (const { length } of runs) starts.push(starts.at(-1)! + length);
+  // `mxGraphView.getPoint`: whole px along the line, and the later run at a corner.
+  const along = Math.round((x / 2 + 0.5) * starts.at(-1)!);
+  let k = 0;
+  while (k < runs.length - 1 && along >= Math.round(starts[k + 1]!)) k++;
+  const run = runs[k]!, ux = run.length && run.dx / run.length, uy = run.length && run.dy / run.length;
+  const whole = (v: number) => Math.abs(v) < 1e-6 ? 0 : v;
+  const y = whole(gap.x * uy - gap.y * ux), rest = { x: whole(gap.x - y * uy), y: whole(gap.y + y * ux) };
+  // `Graph.getLabelAutoRotation`: the first of the runs nearest to the middle of the label, and no text upside down.
+  const c = { x: run.a.x + (along - starts[k]!) * ux + gap.x, y: run.a.y + (along - starts[k]!) * uy + gap.y };
+  let nearest = Infinity, turned = 0;
+  for (const { a, dx, dy, length } of runs) {
+    const t = length ? Math.max(0, Math.min(1, ((c.x - a.x) * dx + (c.y - a.y) * dy) / (length * length))) : 0;
+    const far = (c.x - a.x - t * dx) ** 2 + (c.y - a.y - t * dy) ** 2;
+    if (far < nearest) { nearest = far; turned = Math.atan2(dy, dx) * 180 / Math.PI; }
+  }
+  turned = (turned + 360) % 360;
+  if (turned > 90 && turned < 270) turned -= 180;
+  return { y, rest, turns: Math.abs((turned - angle + 540) % 360 - 180) < SAME_ANGLE };
+}

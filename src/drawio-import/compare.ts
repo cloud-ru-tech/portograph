@@ -229,6 +229,8 @@ export function compareRenders(c: CompareInput) {
     // cell is compared below by what it draws.
     const read = links.has(id) ? LINK_STYLE : groups.has(id) ? GROUP_STYLE : NONE;
     const keys = [...new Set([...o.style.keys(), ...e.style.keys()])].filter(k => !read.has(k) && !sameDrawioValue(o.style.get(k), e.style.get(k)) && !sameDrawioValue(e.style.get(k), r?.style.get(k))
+      // A file from before this key has turned labels without it. A person who switches it off writes a 0.
+      && !(k === 'labelAutoRotate' && !e.style.has(k))
       && !(k === 'image' && originalTile(id, o.style.get(k), e.style.get(k))));
     if (keys.length) say('style', id, `${keys.map(k => `${k}=${e.style.get(k) ?? '(none)'}`).join(', ')} in drawio; the layout file holds no style, edit the input file`);
     data(id, e, o, r, CELL_TEXT);

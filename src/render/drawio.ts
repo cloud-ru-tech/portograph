@@ -12,7 +12,7 @@ import { HAND_STROKE_WIDTH, PAINT, sheetPaint } from './paint.js';
 import { drawioColour } from './drawio-colour.js';
 import { profileIconStyle } from './icon-stencil.js';
 import { boxBaselines, namePlace, titleBottom, titleTop } from './port-text.js';
-import { anchoredGeometry, connectionPoints, EDITOR, endMark, fraction, frame, NODE, object, PART, pinned, portAnchor, portTarget, type Place } from './drawio-cells.js';
+import { anchoredGeometry, connectionPoints, EDITOR, endMark, fraction, frame, linkLabelPlace, NODE, object, PART, pinned, pinPoint, portAnchor, portTarget, type Place } from './drawio-cells.js';
 import { drawioTree } from '../auto/link-parents.js';
 import type { TreeBody } from '../auto/types.js';
 import {
@@ -105,7 +105,7 @@ export function renderDrawio(input: InputDocument, geometry: Geometry, routes?: 
   const attach = (owner: string, port: string | undefined, [x, y]: Point) => {
     const pill = port === undefined ? undefined : pills.get(port), box = pill?.box ?? scene.boxes.get(owner)!;
     const place: Place = [fraction(x, box.x, box.w), fraction(y, box.y, box.h)];
-    return { cell: pill ? `pg:port:${pill.id}` : owner, owner, pill, place };
+    return { cell: pill ? `pg:port:${pill.id}` : owner, owner, pill, place, at: pinPoint(box, place) };
   };
   const links = scene.links.map(placed => {
     const { from, to } = placed.link, box = (end: typeof from) => pills.get(endpointPort(end) ?? '')?.box;
@@ -175,6 +175,9 @@ export function renderDrawio(input: InputDocument, geometry: Geometry, routes?: 
     const total = link.points.slice(1).reduce((sum, p, i) => sum + distance(link.points[i]!, p), 0);
     const cut = link.startCut, drawn = total - cut - link.endCut;
     const relative = !link.labelPath && link.link.label && drawn > 0 ? 2 * ((link.label.relative + 1) / 2 * total - cut) / drawn - 1 : link.label.relative;
+    // The label stands on its line, so it has no gap.
+    const { turns } = linkLabelPlace([from.at, ...link.visible.slice(1, -1).map(([x, y]) => ({ x, y })), to.at], relative, { x: 0, y: 0 }, rotated ?? 0);
+    const turning = link.labelBox && turns ? { labelAutoRotate: 1 } : {};
     // A square line with a corner is a connector whose runs a person drags as a whole, and draw.io draws it on its waypoints.
     // The router of draw.io gives a line with no corner or with a slanted run another path, so these are drawn as written.
     const runs = link.visible.slice(1).map((b, i) => [link.visible[i]!, b] as const), along = (axis: 0 | 1) => runs.every(([a, b]) => a[axis] === b[axis]);
@@ -192,15 +195,15 @@ export function renderDrawio(input: InputDocument, geometry: Geometry, routes?: 
       // An edge label has no width in draw.io; with wrap it breaks after each word. Geometry measured one line.
       style: style({ ...font, whiteSpace: undefined, fontSize: RENDER_FONTS.link.fontSize, edgeStyle: square ? 'orthogonalEdgeStyle' : 'none', jettySize: square ? 0 : undefined,
         rounded: 0, ...linkEnd(dot('from'), 'start'), ...linkEnd(dot('to'), 'end'), strokeColor: lp.stroke, strokeWidth: HAND_STROKE_WIDTH.link, opacity: lp.opacity * 100,
-        dashed: lp.dash ? 1 : 0, dashPattern: lp.dash, fixDash: 1, fontColor: PAINT.link.label, labelBackgroundColor: PAINT.background,
+        dashed: lp.dash ? 1 : 0, dashPattern: lp.dash, fixDash: 1, fontColor: PAINT.link.label, labelBackgroundColor: PAINT.background, ...(rotated ? {} : turning),
         ...pinned('exit', from.place), ...pinned('entry', to.place) }) },
       element('mxGeometry', { x: relative, y: 0, relative: 1, as: 'geometry' }, waypoints)));
     if (link.labelBox && rotated) {
       const box = link.labelBox;
-      // drawio ignores rotation on an edge's own label; an editable edge-label child accepts it.
+      // A turned label is a cell on the link. `labelAutoRotate` turns it with the link; older versions of draw.io read `rotation`.
       cells.push(object(`pg:label:${link.id}`, link.link.label!, linkLabelBinding(identity.id), { vertex: 1, parent: link.id, connectable: 0,
         style: style({ ...font, fontSize: RENDER_FONTS.link.fontSize, shape: 'label', fillColor: 'none', strokeColor: 'none',
-          fontColor: PAINT.link.label, labelBackgroundColor: PAINT.background, rotation: rotated, align: 'center', verticalAlign: 'middle' }) },
+          fontColor: PAINT.link.label, labelBackgroundColor: PAINT.background, rotation: rotated, ...turning, align: 'center', verticalAlign: 'middle' }) },
         element('mxGeometry', { x: relative, y: 0, width: box.w, height: box.h, relative: 1, as: 'geometry' },
           element('mxPoint', { x: -box.w / 2, y: -box.h / 2, as: 'offset' }))));
     }

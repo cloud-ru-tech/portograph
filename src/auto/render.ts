@@ -27,7 +27,7 @@ import { compactLabel, knownLabelStyle } from './port-label.js';
 import { cableWidth } from './strokes.js';
 import { keepsTurn, onFace } from './place.js';
 import { drawioTree } from './link-parents.js';
-import { anchoredGeometry, connectionPoints, EDITOR, endMark, FIXED, fraction, frame, NODE, object, outerPin, PART, pinned, portAnchor, portTarget, rectGeometry, type Place } from '../render/drawio-cells.js';
+import { anchoredGeometry, connectionPoints, EDITOR, endMark, FIXED, fraction, frame, linkLabelPlace, NODE, object, outerPin, PART, pinned, pinPoint, portAnchor, portTarget, rectGeometry, type Place } from '../render/drawio-cells.js';
 import { fadedColour } from '../render/drawio-colour.js';
 import { drawioCorners, smoothCables, type SmoothPath } from './smooth.js';
 import { editorBoxes } from './editor-boxes.js';
@@ -435,8 +435,8 @@ export function drawnPaths(d: Drawing): Map<string, Point[]> {
   return new Map(d.links.map(w => [w.id, visiblePath(w.points, pins.get(w.from)!, pins.get(w.to)!, w)]));
 }
 
-/** Arc-length position (-1..1) and offset of a point relative to the nearest place on a path. */
-function labelAnchor(path: Point[], target: Point): { relative: number; offset: Point } {
+/** The place of a label for draw.io: `x` (-1..1) of the nearest place on its line, and how its middle `target` stands to it. */
+function labelAnchor(path: Point[], target: Point, angle: number): { x: number } & ReturnType<typeof linkLabelPlace> {
   let total = 0, best = { distance: Infinity, along: 0, at: path[0]! };
   for (let i = 1; i < path.length; i++) {
     const a = path[i - 1]!, b = path[i]!, dx = b.x - a.x, dy = b.y - a.y, length = Math.hypot(dx, dy);
@@ -445,7 +445,8 @@ function labelAnchor(path: Point[], target: Point): { relative: number; offset: 
     if (distance < best.distance) best = { distance, along: total + t * length, at };
     total += length;
   }
-  return { relative: total ? 2 * best.along / total - 1 : 0, offset: { x: target.x - best.at.x, y: target.y - best.at.y } };
+  const x = total ? 2 * best.along / total - 1 : 0;
+  return { x, ...linkLabelPlace(path, x, { x: target.x - best.at.x, y: target.y - best.at.y }, angle) };
 }
 
 /**
@@ -640,13 +641,17 @@ export function renderAutoDrawio(d: Drawing, theme: AutoTheme='auto', source?: B
       const { fill, stroke } = palette.pin(pin, ix.items.get(pin.owner)!);
       return { [`${side}FillColor`]: fill, [`${side}StrokeColor`]: stroke };
     };
-    const anchor = w.label && w.labelBox ? labelAnchor(path, center(w.labelBox)) : undefined;
+    // The line of the file goes from pin to pin.
+    const exit = endPlace(w, 0), entry = endPlace(w, 1), pinBox = (pin: Terminal): Rect => isDot(pin) ? boxes.get(pin.owner)! : pin;
+    const line = [pinPoint(pinBox(fromPin), exit), ...path.slice(1, -1), pinPoint(pinBox(toPin), entry)];
     const area=labelArea(w);
+    const anchor = w.label && w.labelBox ? labelAnchor(line, center(w.labelBox), area?.rotation ?? 0) : undefined;
+    const turning = anchor?.turns ? { labelAutoRotate: 1 } : {};
     const rotated=anchor && area?.rotation;
     const holder = parents.get(w.id), origin = originOf(holder);
     const waypoints = path.slice(1, -1).map(p => element('mxPoint', { x: p.x - origin.x, y: p.y - origin.y })).join('');
     const children = (waypoints ? element('Array', { as: 'points' }, waypoints) : '')
-      + (anchor && !rotated ? element('mxPoint', { x: anchor.offset.x, y: anchor.offset.y, as: 'offset' }) : '');
+      + (anchor && !rotated && (anchor.rest.x || anchor.rest.y) ? element('mxPoint', { ...anchor.rest, as: 'offset' }) : '');
     // The tap of a mesh bus is a piece of the bus, not one link: it has the bus text and no binding.
     const link = bound.link(w);
     const bus = [fromPin, toPin].map(t => ix.items.get(t.owner)!).find(b => b.mesh);
@@ -658,27 +663,27 @@ export function renderAutoDrawio(d: Drawing, theme: AutoTheme='auto', source?: B
     cells.push(object(claim(id), anchor && !rotated ? w.label!.text : '', attributes, {
       edge: 1, parent: parentOf(holder), source: from.cell, target: to.cell,
       style: style({
-        ...(w.label ? fontStyle(w.label) : {}), ...labelPaint(w),
+        ...(w.label ? fontStyle(w.label) : {}), ...labelPaint(w), ...(rotated ? {} : turning),
         edgeStyle: 'none', ...(arcSize ? { rounded: 1, arcSize } : { rounded: 0 }),
         ...endMark(from.dot, 'start'), ...endMark(to.dot, 'end'), ...dotInk(fromPin, 'start'), ...dotInk(toPin, 'end'),
         strokeColor: ink.stroke, strokeWidth: ink.width,
         ...(dash && dash !== 'none' ? { dashed: 1, dashPattern: dash, fixDash: 1 } : { dashed: 0 }),
         ...css(wirePath(w)),
-        ...pinned('exit', endPlace(w, 0)), ...pinned('entry', endPlace(w, 1)),
+        ...pinned('exit', exit), ...pinned('entry', entry),
       }),
-    }, element('mxGeometry', { x: rotated ? 0 : anchor?.relative ?? 0, y: 0, relative: 1, as: 'geometry' }, children)));
-    // draw.io does not rotate an edge's own text. A relative child
-    // stays editable and follows the cable when an endpoint moves. Its chip is the background of the text, as on an edge,
+    }, element('mxGeometry', { x: rotated ? 0 : anchor?.x ?? 0, y: rotated ? 0 : anchor?.y ?? 0, relative: 1, as: 'geometry' }, children)));
+    // A turned label is a relative child of its link: it stays editable and follows the link when an end moves.
+    // `labelAutoRotate` turns it with the link; older versions of draw.io read `rotation`. Its chip is the background of the text, as on an edge,
     // so the chip fits a new text and stays centred. A filled box keeps its old size.
     if (rotated && area && anchor && w.label && link) {
       const owner=link.attributes['pg-id']!;
       cells.push(object(claim(cellId('linkLabel',owner)),w.label.text,linkLabelBinding(owner),{
         vertex:1, parent:id, connectable:0,
         style:style({...fontStyle(w.label),shape:'rectangle',
-          rotation:area.rotation,...labelPaint(w),fillColor:'none',strokeColor:'none',align:'center',verticalAlign:'middle',
+          rotation:area.rotation,...turning,...labelPaint(w),fillColor:'none',strokeColor:'none',align:'center',verticalAlign:'middle',
           spacing:0}),
-      },element('mxGeometry',{x:anchor.relative,y:0,width:area.w,height:area.h,relative:1,as:'geometry'},
-        element('mxPoint',{x:anchor.offset.x-area.w/2,y:anchor.offset.y-area.h/2,as:'offset'}))));
+      },element('mxGeometry',{x:anchor.x,y:anchor.y,width:area.w,height:area.h,relative:1,as:'geometry'},
+        element('mxPoint',{x:anchor.rest.x-area.w/2,y:anchor.rest.y-area.h/2,as:'offset'}))));
     }
   }
 

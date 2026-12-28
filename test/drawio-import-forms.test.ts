@@ -9,6 +9,7 @@ import { checkLayoutText } from '../src/layout-file/check.js';
 import { stringifyLayout } from '../src/layout-file/serialize.js';
 import { routeLayout } from '../src/route/index.js';
 import { importDrawio } from '../src/drawio-import/index.js';
+import { renderDrawio } from '../src/render/drawio.js';
 import { renderFormOne } from '../src/drawio-import/form-one.js';
 import * as library from '../src/index.js';
 import * as browser from '../src/browser.js';
@@ -36,6 +37,16 @@ describe('a hand export of 0.8.1 or earlier', () => {
   it('reads the edits of a person as 0.8.1 did', async () => {
     const result = await importDrawio(sheets[1]!.input(), read(`${OLD}/every-route.edited.drawio`));
     expect(result).toEqual(JSON.parse(read(`${OLD}/every-route.edited.expected.json`)));
+  });
+
+  it('reads a file whose labels do not turn yet, and names a label that a person stopped from turning', async () => {
+    const { input, layout } = sheets[1]!, doc = input(), routed = await routeLayout(doc, checkLayoutText(doc, layout).resolved!);
+    const file = renderDrawio(doc, routed.geometry, routed.routes, { layout });
+    expect(file.match(/labelAutoRotate=1;/g)).toHaveLength(2);
+    expect(await importDrawio(doc, file)).toMatchObject({ reports: [], errors: [] });
+    expect(await importDrawio(doc, file.replaceAll('labelAutoRotate=1;', ''))).toMatchObject({ reports: [], errors: [] });
+    expect((await importDrawio(doc, file.replaceAll('labelAutoRotate=1;', 'labelAutoRotate=0;'))).reports)
+      .toEqual(['trunk', 'pg:label:diag'].map(id => expect.stringContaining(`style ${id}: labelAutoRotate=0 in drawio`)));
   });
 
   it('refuses a form that it does not know', async () => {

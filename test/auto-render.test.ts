@@ -287,12 +287,13 @@ describe('renderAutoDrawio', () => {
 
   it('places a measured cable label at its box centre', () => {
     const g = geometry('L1');
-    const offset = Array.from(g.getElementsByTagName('mxPoint')).find(p => p.getAttribute('as') === 'offset')!;
     // Path runs y=140 from x=180+eth0/2 to 420-ge/2; label centre is (315,128).
     const from = d.pins.find(p => p.id === 'a.p1')!, to = d.pins.find(p => p.id === 'b.p1')!;
     const x0 = from.x + from.w, x1 = to.x, along = (315 - x0) / (x1 - x0);
     expect(n(g, 'x')).toBeCloseTo(2 * along - 1, 6);
-    expect([n(offset, 'x'), n(offset, 'y')]).toEqual([0, -12]);
+    // Its distance is in `y`, positive on the left of the way of travel, so it turns with the link. No offset stays.
+    expect(n(g, 'y')).toBeCloseTo(12, 6);
+    expect(Array.from(g.getElementsByTagName('mxPoint')).filter(p => p.getAttribute('as') === 'offset')).toEqual([]);
     expect(object('L1').getAttribute('label')).toBe('10G & <lacp>\nsecond line');
     // A label with no measured place and the caption of a dot are generated tooltip text, escaped for draw.io HTML.
     expect(object('L3').getAttribute('label')).toBe('');

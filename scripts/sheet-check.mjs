@@ -795,6 +795,35 @@ function alongLine(line, at) {
   return { x: line[i].x + t * (line[i + 1].x - line[i].x), y: line[i].y + t * (line[i + 1].y - line[i].y) };
 }
 
+/** The run on which draw.io measures the `y` of a label at `at`, as a direction: it counts whole px, and takes the later run at a corner. */
+function labelRun(line, at) {
+  let end = 0;
+  const ends = line.slice(1).map((b, i) => end += Math.hypot(b.x - line[i].x, b.y - line[i].y)), px = Math.round((at + 1) / 2 * end);
+  const i = Math.max(0, ends.slice(0, -1).findLastIndex((length) => px >= Math.round(length)) + 1);
+  const dx = line[i + 1].x - line[i].x, dy = line[i + 1].y - line[i].y, length = Math.hypot(dx, dy) || 1;
+  return { x: dx / length, y: dy / length };
+}
+
+/** The angle that `labelAutoRotate` of draw.io gives a label with its middle at `c`: that of the nearest run, the first of equals, with
+ * half a turn less from more than 90 to less than 270 degrees. */
+function autoAngle(line, c) {
+  let near = Infinity, angle = 0;
+  for (let i = 1; i < line.length; i++) {
+    const a = line[i - 1], dx = line[i].x - a.x, dy = line[i].y - a.y;
+    const t = Math.max(0, Math.min(1, ((c.x - a.x) * dx + (c.y - a.y) * dy) / (dx * dx + dy * dy || 1)));
+    const far = Math.hypot(c.x - a.x - t * dx, c.y - a.y - t * dy);
+    if (far < near) { near = far; angle = Math.atan2(dy, dx) * 180 / Math.PI; }
+  }
+  if (angle < 0) angle += 360;
+  return angle > 90 && angle < 270 ? angle - 180 : angle;
+}
+/** The drawn angle of a link label: that of its run, read from the left to the right, and from the bottom to the top on a vertical run. */
+function drawnAngle(wire) {
+  const a = wire.points[wire.labelSegment], b = wire.points[wire.labelSegment + 1];
+  if (a === undefined || b === undefined) return 0;
+  return Math.abs(b.y - a.y) < 1e-5 ? 0 : Math.abs(b.x - a.x) < 1e-5 ? -90 : Math.atan((b.y - a.y) / (b.x - a.x)) * 180 / Math.PI;
+}
+
 /** Whether a rectangle `w` by `h` around `c`, turned by `degrees`, covers a part of the box `r` (separating axes). */
 function turnedOverlap(c, w, h, degrees, r) {
   const angle = degrees * Math.PI / 180, u = { x: Math.cos(angle), y: Math.sin(angle) }, v = { x: -u.y, y: u.x }, o = centre(r);
@@ -805,7 +834,7 @@ function turnedOverlap(c, w, h, degrees, r) {
 /**
  * The lines and link labels as draw.io places them, read from the file alone: each cell through its chain of parents, each line from its
  * pinned ends and its waypoints. Every cell must be under the root cell. A line must follow the line of the drawing in the order of travel,
- * a label must be a relative child of its own edge with its centre where the drawing has it, and no node, group or duo that draw.io paints
+ * a label must be a relative child of its own edge with its centre and its angle as the drawing has them, and no node, group or duo that draw.io paints
  * later may cover either. draw.io paints cells in model preorder: each parent, then its children in document order. The taps of a mesh bus
  * are checked as the links are. A node or a frame can also not leave the frame around it, except by as much as it does in the drawing.
  */
@@ -889,15 +918,18 @@ function placedLinkProblems(cells, links, labels, drawing, drawingIds, contractI
     const chip = labels.find((cell) => cell.attr('pg-of') === id), holder = chip ?? edges.find((edge) => visible(edge.attr('label')));
     if (holder === undefined || !order.has(holder.id)) continue; // A lost label or cell has its own problem.
     const geometry = child(holder.inner, 'mxGeometry'), [, line] = placed.find(([edge]) => edge.id === (chip ? chip.parent : holder.id)) ?? [];
-    if (line === undefined || holder.attr('label') !== xmlScalar(wire.label.text) || geometry?.getAttribute('relative') !== '1' || measure(geometry, 'y') !== 0) {
-      found.add(`the label of ${what} is not its text on its own edge, relative and with y=0`);
+    if (line === undefined || holder.attr('label') !== xmlScalar(wire.label.text) || geometry?.getAttribute('relative') !== '1') {
+      found.add(`the label of ${what} is not its text on its own edge and relative`);
       continue;
     }
-    const offset = offsetOf(geometry), from = alongLine(line, measure(geometry, 'x'));
+    // A positive `y` is on the left of the way of travel.
+    const offset = offsetOf(geometry), at = measure(geometry, 'x'), gap = measure(geometry, 'y'), on = alongLine(line, at), run = labelRun(line, at);
+    const from = { x: on.x + gap * run.y, y: on.y - gap * run.x };
     const w = chip ? measure(geometry, 'width') : wire.labelBox.w, h = chip ? measure(geometry, 'height') : wire.labelBox.h;
     const c = { x: from.x + offset.x + (chip ? w / 2 : 0), y: from.y + offset.y + (chip ? h / 2 : 0) }, want = centre(wire.labelBox);
     if (!(Math.hypot(c.x + drawing.canvas.x - want.x, c.y + drawing.canvas.y - want.y) <= SAME)) found.add(`the label of ${what} has another place in draw.io than in the drawing`);
-    const turn = chip ? Number(styleOf(chip).get('rotation') ?? 0) : 0;
+    const style = styleOf(holder), turn = style.get('labelAutoRotate') === '1' ? autoAngle(line, c) : chip ? Number(style.get('rotation') ?? 0) : 0;
+    if (!(Math.abs(((turn - drawnAngle(wire)) % 360 + 540) % 360 - 180) <= SAME)) found.add(`the label of ${what} has another angle in draw.io than in the drawing`);
     for (const body of later(holder)) if (turnedOverlap(c, w, h, turn, box(body.id))) found.add(`${name(body)} paints over the label of ${what} in draw.io`);
   }
 }

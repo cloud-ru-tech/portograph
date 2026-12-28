@@ -78,6 +78,29 @@ describe('the links of a hand layout in draw.io', () => {
     expect(ofKind(cells, 'link-label').map(c => [c.id, c.label])).toEqual([['pg:label:diag', 'slanted']]);
     expect(cell('pg:label:diag').style.rotation).not.toBe('0');
   });
+
+  it('turn a label with its link where draw.io turns it to its drawn angle', async () => {
+    const { cell, input, scene } = await sheet(`${FORMS}/every-route`);
+    for (const id of ['trunk', 'pg:label:diag']) {
+      expect(cell(id).style.labelAutoRotate).toBe('1');
+      expect(cell(id).geometry.y).toBe(0);
+    }
+    // The text is in the cell, so its link has no key. A link with no label has none.
+    expect(cell('diag').style.labelAutoRotate).toBeUndefined();
+    for (const { id, link } of scene.links.filter(l => !l.link.label)) expect([id, link.label, cell(id).style.labelAutoRotate]).toEqual([id, undefined, undefined]);
+    // The other way along the link: the same drawn label, and draw.io turns it to the same angle.
+    const back = structuredClone(input), diag = back.links.find(l => l.id === 'diag')!;
+    [diag.from, diag.to] = [diag.to, diag.from];
+    const layout = readFileSync(`${FORMS}/every-route.layout.yaml`, 'utf8').replace('diag: S W direct', 'diag: W S direct');
+    expect((await sheet('', back, layout)).cell('pg:label:diag').style.labelAutoRotate).toBe('1');
+    // The drawing reads a vertical link from the bottom to the top. draw.io does so only when the link goes up.
+    const vertical = (from: string, to: string, sides: string) => sheet('', parseInput(`portograph: 3\ngroups: {g: {}}\nnodes: {a: {group: g}, b: {group: g}}\nlinks: [{from: ${from}, to: ${to}, id: w, label: 10G}]\n`),
+      `layout: 1\nnodes:\n  a: 1 1\n  b: 3 1\nlinks:\n  w: ${sides} direct\n`);
+    for (const [link, key] of [[await vertical('b', 'a', 'N S'), '1'], [await vertical('a', 'b', 'S N'), undefined]] as const) {
+      const { style } = link.cell('pg:label:w');
+      expect([style.rotation, style.labelAutoRotate]).toEqual(['-90', key]);
+    }
+  });
 });
 
 describe('the ports of a hand layout in draw.io', () => {

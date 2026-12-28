@@ -169,6 +169,12 @@ an editable child vertex named `pg-linkLabel~<link id>`. The edge retains its bi
 metadata and has an empty label. The child carries the rotation, background and text. A label that the
 layout gave no place has `label=""`, and its text is in the `tooltip` of the link (section 4).
 
+The `mxGeometry` of a label has its place along the line in `x` (-1 to 1) and its distance from the line in `y`, in px at right angles
+to the run, positive on the left of the way from the source to the target. The `offset` holds only what these two cannot say, and minus
+half the size of a child. A label has `labelAutoRotate=1` when draw.io then gives it the angle of the drawing: draw.io turns it with its
+link. The other labels have no such key and keep their angle: level text beside a vertical or slanted run, and a label on a run straight
+down, which draw.io would read from the top to the bottom. `rotation` on a child is for versions of draw.io that do not know the key.
+
 The labels are plain text: the style has `html=0`, and a label of more than one line has its
 lines one newline (`&#10;`) apart. The export does not set `placeholders`, so draw.io
 shows a `%name%` in a label as it is.
@@ -454,7 +460,7 @@ What is different:
   The importer reports a reconnection and requests `auto` for that original link.
 - A group title is the `label` of the group object. There is no `group-title` cell.
 - A link label is the `label` of the link object, or a separate `link-label` cell with `pg-of` for a
-  rotated label. The writer adds no generated `tooltip` to a link.
+  rotated label. It stands on its line, so `y` is 0, and `labelAutoRotate` follows section 3.1. The writer adds no generated `tooltip` to a link.
 - A link has sharp corners, as in its SVG. `edgeStyle` is `orthogonalEdgeStyle` for a line with square corners only, and
   `none` for a line with no corner or with a slanted run.
 - A group frame has its place in the SVG, also when that is not a whole pixel (section 1).
