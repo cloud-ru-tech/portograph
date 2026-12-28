@@ -98,6 +98,11 @@ describe('a link with a new label', () => {
     expect(report.movedNodes[0]!.distance).toBeLessThan(labelBox!.w);
     expect(wire(drawing, 'ab').points).toHaveLength(2);
   });
+  it('opens a gap that is wider than the node that moves', () => {
+    const pair = 'nodes: {a: {}, b: {}}\nlinks: [[a, b, {id: ab}]]', { report, drawing } = redraw(doc(pair.replace('id: ab', 'id: ab, label: ALongLongLongLinkName')), first(doc(pair)));
+    expect(report).toMatchObject({ level: 2, movedNodes: [{ from: { y: 21 }, to: { y: 21 } }] });
+    expect(wire(drawing, 'ab').points).toHaveLength(2);
+  });
   it('moves nothing when the label has room beside the old route', () => {
     const { report, drawing } = redraw(doc(text.replace('id: ab', 'id: ab, label: up')), previous);
     expect(report).toMatchObject({ level: 0, movedNodes: [], reroutedLinks: [] });

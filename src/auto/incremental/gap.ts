@@ -45,8 +45,9 @@ export function openings(stage: Stage, link: Cable): Change[] {
 /** `id` goes `way` px toward `face`, and pushes the members of its frame that stand there. */
 function part(stage: Stage, id: string, face: Face, way: number): Change | undefined {
   const body = stage.bodies.get(id)!, box = outline(stage, body), gap = GAPS.at(-1)!, edge = way - gap;
-  // A thin wall that is `way` px too near to the box: `push` moves the box off it, then the next ones.
-  const wall = { E: { ...box, x: box.x + edge - 1, w: 1 }, W: { ...box, x: right(box) - edge, w: 1 }, S: { ...box, y: box.y + edge - 1, h: 1 }, N: { ...box, y: bottom(box) - edge, h: 1 } }[face];
+  // A wall that ends `way` px too near to the box: `push` moves the box off it, then the next ones.
+  const wide = Math.max(0, edge) + 1;
+  const wall = { E: { ...box, x: box.x + edge - wide, w: wide }, W: { ...box, x: right(box) - edge, w: wide }, S: { ...box, y: box.y + edge - wide, h: wide }, N: { ...box, y: bottom(box) - edge, h: wide } }[face];
   const members = membersOf(stage, body.parent).map(b => ({ b, box: outline(stage, b) })), far = { E: box.x, W: -right(box), S: box.y, N: -bottom(box) }[face];
   // Only what stands level with the box or beyond it goes with it.
   const beyond = members.filter(m => ({ E: m.box.x, W: -right(m.box), S: m.box.y, N: -bottom(m.box) })[face] >= far - eps);
