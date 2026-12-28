@@ -4,10 +4,14 @@
  */
 import { createHash } from 'node:crypto';
 
-/** The kinds of edit, in report order. */
-export const EDITS = ['add-leaf-1', 'add-leaf-2', 'remove-leaf', 'remove-hub', 'add-link', 'remove-link',
+/** The kinds of a single edit, in report order. */
+const SINGLES = ['add-leaf-1', 'add-leaf-2', 'remove-leaf', 'remove-hub', 'add-link', 'remove-link',
   'add-group', 'add-duo', 'regroup', 'rename-short', 'rename-long', 'reverse-link', 'remove-parallel', 'label-link', 'rename-group', 'rename-port',
-  'replace-leaf', 'nest-group', 'swap-parallel'];
+  'replace-leaf', 'nest-group', 'swap-parallel', 'remove-port'];
+/** The kinds that join some of the single edits of the same sheet in one edit, with the number of them. */
+export const JOINS = { 'join-2a': 2, 'join-2b': 2, 'join-3': 3, 'join-4': 4 };
+/** The kinds of edit, in report order. */
+export const EDITS = [...SINGLES, ...Object.keys(JOINS)];
 
 /** A sequence of numbers from 0 to 1 that depends on `seed` only. */
 export function seeded(seed) {
@@ -84,11 +88,54 @@ function dropNode(doc, id, ids) {
 /**
  * `doc` after one edit, with the name of the object that it changes, or `undefined` when the sheet has no place for that edit. `ids` are the
  * link ids of `doc` (`linkIds`). `doc` stays as it is. `origin` has the position in `source` of each link of the edited sheet, or -1 for a
- * link that the edit adds.
+ * link that the edit adds. A joined edit has the kinds of its single edits in `parts`.
  */
 export function edited(source, kind, seed, ids) {
+  if (kind in JOINS) return joined(source, kind, seed, ids);
   const copy = structuredClone(source), at = new Map(copy.links.map((link, i) => [link, i])), change = changed(copy, kind, seed, ids);
   return change && { ...change, origin: change.doc.links.map((link) => at.get(link) ?? -1) };
+}
+
+const sameJson = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+const FIELDS = ['placement', 'peers', 'primaryPath'];
+
+/** What one edit changed in `source`: the entries of each object list, the links by position, and the other fields. `touched`: every object
+ * that it changes, with the ends of its links and the members of its duos. */
+function difference(source, { doc, origin }) {
+  const touched = new Set(), entries = {}, end = (e) => e.node ?? e.group;
+  for (const list of ['nodes', 'groups', 'duos']) {
+    const was = source[list] ?? {}, now = doc[list] ?? {};
+    entries[list] = [...new Set([...Object.keys(was), ...Object.keys(now)])].filter((id) => !sameJson(was[id], now[id])).map((id) => [id, now[id]]);
+    for (const [id] of entries[list]) for (const name of [id, ...(was[id]?.nodes ?? []), ...(now[id]?.nodes ?? [])]) touched.add(name);
+  }
+  const at = new Map(origin.map((from, i) => [from, i])), links = new Map(source.links.flatMap((link, i) => (at.has(i) ? (sameJson(link, doc.links[at.get(i)]) ? [] : [[i, doc.links[at.get(i)]]]) : [[i, undefined]])));
+  const old = origin.findIndex((from) => from >= 0), fresh = doc.links.flatMap((link, i) => (origin[i] < 0 ? [{ link, first: i < old }] : []));
+  for (const link of [...[...links].flatMap(([i, now]) => [source.links[i], ...(now ? [now] : [])]), ...fresh.map((f) => f.link)]) { touched.add(end(link.from)); touched.add(end(link.to)); }
+  return { touched, entries, links, fresh, fields: FIELDS.filter((key) => !sameJson(source[key], doc[key])).map((key) => [key, doc[key]]) };
+}
+
+/** Some of the single edits of the sheet, each one as it is alone, in one edit. No two of them touch the same object. */
+function joined(source, kind, seed, ids) {
+  const random = seeded(`${seed}:${kind}`), order = SINGLES.map((name) => [random(), name]).sort(([a], [b]) => a - b), parts = [];
+  for (const [, name] of order) {
+    if (parts.length === JOINS[kind]) break;
+    const change = edited(source, name, seed, ids);
+    if (change === undefined) continue;
+    const part = { name, target: change.target, ...difference(source, change) };
+    if (!parts.some((other) => [...part.touched].some((id) => other.touched.has(id)) || part.fields.some(([key]) => other.fields.some(([had]) => had === key)))) parts.push(part);
+  }
+  if (parts.length < JOINS[kind]) return undefined;
+  const doc = structuredClone(source);
+  for (const { entries, fields } of parts) {
+    for (const [list, changes] of Object.entries(entries)) for (const [id, value] of changes) {
+      if (value === undefined) delete doc[list][id]; else (doc[list] ??= {})[id] = value;
+    }
+    for (const [key, value] of fields) if (value === undefined) delete doc[key]; else doc[key] = value;
+  }
+  if (doc.duos && Object.keys(doc.duos).length === 0) delete doc.duos;
+  const changes = new Map(parts.flatMap((part) => [...part.links])), fresh = (first) => parts.flatMap((part) => part.fresh.filter((f) => f.first === first).map((f) => [f.link, -1]));
+  const links = [...fresh(true), ...doc.links.flatMap((link, i) => (!changes.has(i) ? [[link, i]] : changes.get(i) ? [[changes.get(i), i]] : [])), ...fresh(false)];
+  return { doc: { ...doc, links: links.map(([link]) => link) }, target: parts.map((part) => `${part.name} ${part.target}`).join(' + '), origin: links.map(([, from]) => from), parts: parts.map((part) => part.name) };
 }
 
 function changed(doc, kind, seed, ids) {
@@ -226,6 +273,14 @@ function changed(doc, kind, seed, ids) {
     const id = pick(random, ported), port = pick(random, doc.nodes[id].ports);
     port.label = 'Ethernet1/49';
     return { doc, target: `${id}.${port.name} to ${port.label}` };
+  }
+  if (kind === 'remove-port') {
+    // An idle port, and the last one of its name: the others keep their numbers.
+    const used = new Set(doc.links.flatMap((link) => [link.from, link.to]).map((end) => JSON.stringify([end.node, end.port, end.ordinal ?? 1])));
+    const idle = nodes.flatMap((id) => doc.nodes[id].ports.flatMap((port, i, ports) => (ports.slice(i + 1).some((p) => p.name === port.name) || used.has(JSON.stringify([id, port.name, ports.filter((p) => p.name === port.name).length])) ? [] : [[id, i]])));
+    if (idle.length === 0) return undefined;
+    const [id, i] = pick(random, idle), [port] = doc.nodes[id].ports.splice(i, 1);
+    return { doc, target: `${id}.${port.name}` };
   }
   if (kind === 'label-link') {
     // Any link: a first label, or a longer one.

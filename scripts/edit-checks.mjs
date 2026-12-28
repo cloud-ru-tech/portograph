@@ -8,7 +8,11 @@
  *   need        A result at level 2 without a gain has no valid drawing at level 1, not with a longer search either.
  *   links       The added and removed links of the report are the ones of the edit.
  *   preference  Each preferred relation that the drawing at level 1 keeps holds in the result.
- *   report      Each changed box, port and route is in the report, and nothing in the report is unchanged.
+ *   report      Each added, removed or changed object, port and route is in the report with its places, and nothing in the report is
+ *               unchanged or unknown.
+ *
+ * A link with an id of the author is that id. Parallel links without one are told apart by what the author wrote on them. When nothing
+ * tells them apart and their number changed, more than one old link can be the right one: only there two answers pass (`oldLinks`).
  */
 
 /** How much more work than an ordinary search the search of `need` can use. */
@@ -19,36 +23,47 @@ const STILL = 1e-5;
 const near = (a, b) => Math.abs(a.x - b.x) <= STILL && Math.abs(a.y - b.y) <= STILL;
 const centre = (r) => ({ x: r.x + r.w / 2, y: r.y + r.h / 2 });
 const byId = (list) => new Map(list.map((item) => [item.id, item]));
-const sameJson = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+/** The text of a value, with the fields of each object in one order. */
+const textOf = (value) => JSON.stringify(value, (_, v) => (v && typeof v === 'object' && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => (a < b ? -1 : 1))) : v));
+const same = (a, b) => textOf(a) === textOf(b);
 const sorted = (list) => [...list].sort();
+/** How many entries of `list` have each key. */
+const countBy = (list, keyOf) => { const n = new Map(); for (const item of list) n.set(keyOf(item), (n.get(keyOf(item)) ?? 0) + 1); return n; };
 
 const endText = (end) => `${end.node ?? end.group}${end.port === undefined ? '' : `.${end.port}${(end.ordinal ?? 1) === 1 ? '' : `#${end.ordinal}`}`}`;
-/** What tells a link from the others: its ends and what the author wrote on it. */
-const linkKey = (link) => JSON.stringify([endText(link.from), endText(link.to), Object.entries(link).filter(([key, value]) => value !== undefined && !['from', 'to', 'id'].includes(key)).sort(([a], [b]) => (a < b ? -1 : 1))]);
+const endsOf = (link) => `${endText(link.from)}~${endText(link.to)}`;
+/** What tells a link from the others: the id that the author gave it, its ends and what is written on it. */
+const linkKey = (link) => textOf([endText(link.from), endText(link.to), { ...link, from: undefined, to: undefined }]);
 
-/** Whether the edit only removes objects. A node or group in a removed group goes to the group round it. */
+/** Whether `after` has the entries of `before` without some of them, in the same order. */
+function lessOf(before, after) {
+  let at = 0;
+  return after.every((entry) => { while (at < before.length && !same(before[at], entry)) at++; return at++ < before.length; });
+}
+
+/** Whether the edit only removes objects: nodes, groups, ports, links. A node or group in a removed group goes to the group round it. */
 function pureRemoval(doc, next, origin) {
   // An object outside each group can have the group ''.
   const groupOf = (id) => { let up = id || undefined; while (up !== undefined && !(up in next.groups)) up = doc.groups[up]?.parent || undefined; return up; };
-  const stays = (before, after, parent) => Object.entries(after).every(([id, value]) => id in before && sameJson({ ...before[id], [parent]: groupOf(before[id][parent]) }, { ...value, [parent]: value[parent] || undefined }));
+  const stays = (before, after, parent) => Object.entries(after).every(([id, value]) => id in before && lessOf(before[id].ports ?? [], value.ports ?? []) &&
+    same({ ...before[id], ports: undefined, [parent]: groupOf(before[id][parent]) }, { ...value, ports: undefined, [parent]: value[parent] || undefined }));
   const rest = (d) => { const copy = { ...d }; for (const key of ['nodes', 'groups', 'links', 'duos', 'placement', 'peers', 'primaryPath']) delete copy[key]; return copy; };
-  return stays(doc.nodes, next.nodes, 'group') && stays(doc.groups, next.groups, 'parent') && Object.entries(next.duos ?? {}).every(([id, duo]) => sameJson(duo, doc.duos?.[id])) && sameJson(rest(next), rest(doc)) &&
-    next.links.every((link, i) => origin[i] >= 0 && sameJson(link, doc.links[origin[i]]));
+  return stays(doc.nodes, next.nodes, 'group') && stays(doc.groups, next.groups, 'parent') && Object.entries(next.duos ?? {}).every(([id, duo]) => same(duo, doc.duos?.[id])) && same(rest(next), rest(doc)) &&
+    next.links.every((link, i) => origin[i] >= 0 && same(link, doc.links[origin[i]]));
 }
 
 /** The added and removed links of the edit, by their keys. A link that gets another derived id by its ends is another link. */
 function linkProblems({ doc, next, ids, nextIds, origin, report }) {
-  const gone = new Set(doc.links.keys()), added = [], removed = [];
+  const gone = new Set(doc.links.keys()), added = [];
   for (const [i, link] of next.links.entries()) {
     const was = origin[i], old = doc.links[was];
-    if (old && (link.id !== undefined || (endText(old.from) === endText(link.from) && endText(old.to) === endText(link.to)))) gone.delete(was);
+    if (old && (link.id !== undefined || endsOf(old) === endsOf(link))) gone.delete(was);
     else added.push(i);
   }
-  removed.push(...gone);
-  const oldKey = new Map(ids.map((id, i) => [id, linkKey(doc.links[i])])), newKey = new Map(nextIds.map((id, i) => [id, linkKey(next.links[i])]));
+  const removed = [...gone], oldKey = new Map(ids.map((id, i) => [id, linkKey(doc.links[i])])), newKey = new Map(nextIds.map((id, i) => [id, linkKey(next.links[i])]));
   const claims = (list, keys) => sorted(list.map((id) => keys.get(id) ?? `unknown ${id}`));
   const claimed = [claims(report.added.links, newKey), claims(report.removed.links, oldKey)];
-  const fits = (plus, minus) => sameJson(claimed, [sorted(plus.map((i) => newKey.get(nextIds[i]))), sorted(minus.map((i) => linkKey(doc.links[i])))]);
+  const fits = (plus, minus) => same(claimed, [sorted(plus.map((i) => newKey.get(nextIds[i]))), sorted(minus.map((i) => linkKey(doc.links[i])))]);
   if (fits(added, removed)) return [];
   // A new link with the derived id of a removed one reads as one edited link: the input does not tell the two edits apart.
   const left = [...removed], plus = added.filter((i) => {
@@ -60,46 +75,100 @@ function linkProblems({ doc, next, ids, nextIds, origin, report }) {
   return [`the edit adds ${added.map((i) => nextIds[i]).join(', ') || 'no link'} and removes ${removed.map((i) => ids[i]).join(', ') || 'none'}, the report says ${report.added.links.join(', ') || 'none'} and ${report.removed.links.join(', ') || 'none'}`];
 }
 
-/** The route of each link of the author, as text: its points, or the taps of its two nodes on a bus. */
-function routesOf(doc, ids, drawing) {
-  const wires = byId(drawing.links), pins = byId(drawing.pins), buses = drawing.items.filter((item) => item.mesh), text = (points) => points.map((p) => `${p.x.toFixed(4)},${p.y.toFixed(4)}`).join(' ').replaceAll('-0.0000', '0.0000');
-  return doc.links.map((link, i) => {
-    const wire = wires.get(ids[i]);
-    if (wire) return text(wire.points);
-    const bus = buses.find((item) => item.mesh.some(([id]) => id === ids[i]));
-    return `bus ${[link.from, link.to].map((end) => text(drawing.links.find((w) => pins.get(w.to).owner === bus?.id && pins.get(w.from).owner === end.node)?.points ?? [])).join(' and ')}`;
+/** For each link of the edited sheet the old links that it can be, by position, and whether the input proves the one. */
+function oldLinks({ doc, next, ids }) {
+  const parallel = (links, link) => [...links.keys()].filter((i) => links[i].id === undefined && endsOf(links[i]) === endsOf(link));
+  return next.links.map((link, i) => {
+    if (link.id !== undefined) return { from: ids.flatMap((id, j) => (id === link.id ? [j] : [])), sure: true };
+    const was = parallel(doc.links, link), now = parallel(next.links, link), key = linkKey(link), alike = (links) => (j) => linkKey(links[j]) === key;
+    if (was.length < 2 && now.length < 2) return { from: was, sure: true };
+    const before = was.filter(alike(doc.links)), after = now.filter(alike(next.links));
+    if (before.length === after.length) return { from: [before[after.indexOf(i)]], sure: true };
+    if (before.length > after.length) return { from: before, sure: false };
+    return { from: was, sure: false };
   });
 }
 
-/** The nodes, boxes, ports and routes with another place, against the lists of the report. */
-function reportProblems({ doc, next, ids, nextIds, origin, report, old, drawing }) {
-  const found = [], before = byId(old.items), oldPins = byId(old.pins), bodies = byId(drawing.items);
-  const compare = (name, changed, listed) => {
+/** The route of each link of the author, as text: its points, or the taps of its two nodes on a bus. The direction makes no other picture. */
+function routesOf(doc, ids, drawing) {
+  const wires = byId(drawing.links), pins = byId(drawing.pins), buses = drawing.items.filter((item) => item.mesh);
+  const line = (points) => points.map((p) => `${p.x.toFixed(4)},${p.y.toFixed(4)}`).join(' ').replaceAll('-0.0000', '0.0000'), text = (points) => sorted([line(points), line([...points].reverse())])[0];
+  return doc.links.map((link, i) => {
+    const wire = wires.get(ids[i]);
+    if (wire) return { bus: false, text: text(wire.points) };
+    const bus = buses.find((item) => item.mesh.some(([id]) => id === ids[i]));
+    return { bus: true, text: `bus ${sorted([link.from.node, link.to.node]).map((node) => text(drawing.links.find((w) => pins.get(w.to).owner === bus?.id && pins.get(w.from).owner === node)?.points ?? [])).join(' and ')}` };
+  });
+}
+
+/** The old bus of each mesh bus: the one of its class that shares the most member links. */
+function busesOf({ ids, nextIds, old, drawing }, sources) {
+  const free = old.items.filter((b) => b.mesh).sort((a, b) => (a.id < b.id ? -1 : 1)), found = new Map();
+  for (const bus of drawing.items) if (bus.mesh) {
+    const members = new Set(bus.mesh.flatMap(([id]) => sources[nextIds.indexOf(id)]?.from.map((j) => ids[j]) ?? [])), shared = (b) => (b.class === bus.class ? b.mesh.filter(([id]) => members.has(id)).length : 0);
+    const best = free.reduce((x, b) => (shared(b) > (x ? shared(x) : 0) ? b : x), undefined);
+    if (best) { found.set(bus.id, best); free.splice(free.indexOf(best), 1); }
+  }
+  return found;
+}
+
+/** The objects, boxes, ports and routes with a change, against the lists of the report. */
+function reportProblems(edit) {
+  const { doc, next, ids, nextIds, report, old, drawing } = edit, found = [], oldItems = byId(old.items), oldPins = byId(old.pins), bodies = byId(drawing.items), pins = byId(drawing.pins), sources = oldLinks(edit);
+  const compare = (name, changed, listed, verb = 'changed') => {
     const a = new Set(changed), b = new Set(listed);
-    for (const id of a) if (!b.has(id)) found.push(`${name} ${id} changed and is not in the report`);
-    for (const id of b) if (!a.has(id)) found.push(`${name} ${id} is in the report and did not change`);
+    if (b.size < listed.length) found.push(`a ${name} is in the report two times`);
+    for (const id of a) if (!b.has(id)) found.push(`${name} ${id} ${verb} and is not in the report`);
+    for (const id of b) if (!a.has(id)) found.push(`${name} ${id} is in the report and not ${verb}`);
   };
-  // The id of a bus has a number that another link can change, so a bus has no name to compare.
-  const both = drawing.items.filter((b) => b.kind !== 'mesh' && before.get(b.id)?.kind === b.kind), size = (a, b) => a.w !== b.w || a.h !== b.h;
+  const buses = busesOf(edit, sources), before = new Map(drawing.items.flatMap((b) => { const was = b.mesh ? buses.get(b.id) : oldItems.get(b.id); return was?.kind === b.kind ? [[b.id, was]] : []; }));
+  const both = drawing.items.filter((b) => before.has(b.id)), size = (a, b) => a.w !== b.w || a.h !== b.h;
+
+  // The objects that only one of the drawings has. When the number of ports of one name changed, none of them is one from before.
+  const name = (p) => `${p.owner} ${p.id.replace(/#[1-9]\d*$/, '')}`, named = (d) => d.pins.filter((p) => p.kind === 'named'), had = countBy(named(old), name), has = countBy(named(drawing), name);
+  const holds = (p) => p.kind === 'named' && oldPins.has(p.id) && pins.has(p.id) && oldItems.get(p.owner)?.kind === bodies.get(p.owner)?.kind, stays = (p) => holds(p) && had.get(name(p)) === has.get(name(p));
+  for (const [list, d, other, verb] of [[report.added, drawing, oldItems, 'added'], [report.removed, old, bodies, 'removed']]) {
+    for (const kind of ['node', 'group']) compare(kind, d.items.filter((b) => b.kind === kind && other.get(b.id)?.kind !== kind).map((b) => b.id), list[`${kind}s`], verb);
+    compare('port', named(d).filter((p) => !stays(p)).map((p) => p.id), list.ports, verb);
+  }
+
   compare('node', both.filter((b) => b.kind === 'node' && !near(centre(b), centre(before.get(b.id)))).map((b) => b.id), report.movedNodes.map((n) => n.id));
-  compare('box', both.filter((b) => size(b, before.get(b.id)) || (b.kind === 'group' && !near(b, before.get(b.id)))).map((b) => b.id), report.resized.filter((b) => b.kind !== 'mesh').map((b) => b.id));
-  const name = (p) => `${p.owner} ${p.id.replace(/#[1-9]\d*$/, '')}`, count = (list) => { const n = new Map(); for (const p of list) if (p.kind === 'named') n.set(name(p), (n.get(name(p)) ?? 0) + 1); return n; };
-  const had = count(old.pins), has = count(drawing.pins);
-  const moved = drawing.pins.filter((p) => {
-    const was = oldPins.get(p.id), a = before.get(p.owner), b = bodies.get(p.owner);
-    if (p.kind !== 'named' || !was || a?.kind !== b.kind || had.get(name(p)) !== has.get(name(p))) return false;
-    const c = centre(was), way = size(a, b) ? { x: 0, y: 0 } : { x: b.x - a.x, y: b.y - a.y };
+  compare('box', both.filter((b) => size(b, before.get(b.id)) || (b.kind !== 'node' && !near(b, before.get(b.id)))).map((b) => b.id), report.resized.map((b) => b.id));
+  const moved = named(drawing).filter(stays).filter((p) => {
+    const was = oldPins.get(p.id), a = before.get(p.owner), b = bodies.get(p.owner), c = centre(was), way = size(a, b) ? { x: 0, y: 0 } : { x: b.x - a.x, y: b.y - a.y };
     return was.side !== p.side || !near({ x: c.x + way.x, y: c.y + way.y }, centre(p));
   });
   compare('port', moved.map((p) => p.id), report.movedPorts.map((p) => p.id));
-  for (const p of report.movedPorts) if ((p.cause === 'spare') !== (!oldPins.get(p.id)?.active && !!drawing.pins.find((q) => q.id === p.id)?.active)) found.push(`port ${p.id} has the cause ${p.cause}`);
-  // Links that nothing tells apart have no old route of their own when their number changed.
-  const keys = (list) => { const n = new Map(); for (const link of list) n.set(linkKey(link), (n.get(linkKey(link)) ?? 0) + 1); return n; };
-  const oldKeys = keys(doc.links), newKeys = keys(next.links), was = routesOf(doc, ids, old), now = routesOf(next, nextIds, drawing), loose = new Set(report.unreliable.map((u) => u.id)), added = new Set(report.added.links);
-  const sure = next.links.map((link, i) => !loose.has(nextIds[i]) && (added.has(nextIds[i]) || (origin[i] >= 0 && (newKeys.get(linkKey(link)) === 1 || oldKeys.get(linkKey(link)) === newKeys.get(linkKey(link))))));
-  const names = new Set(nextIds.filter((_, i) => sure[i]));
-  compare('link', next.links.flatMap((_, i) => (sure[i] && (added.has(nextIds[i]) || now[i] !== was[origin[i]]) ? [nextIds[i]] : [])), report.reroutedLinks.map((l) => l.id).filter((id) => names.has(id)));
-  for (const l of report.reroutedLinks) if ((l.cause === 'new') !== added.has(l.id)) found.push(`link ${l.id} has the cause ${l.cause}`);
+
+  // The places that the report gives.
+  const wrong = (kind, list, right) => { for (const entry of list) if (!right(entry)) found.push(`${kind} ${entry.id} has another place or size than the report says`); };
+  const placed = (claim, r) => r && near(claim, centre(r)), sized = (claim, r) => r && !size(claim, r);
+  wrong('node', report.movedNodes, (n) => placed(n.from, before.get(n.id)) && placed(n.to, bodies.get(n.id)) && Math.abs(Math.hypot(n.to.x - n.from.x, n.to.y - n.from.y) - n.distance) <= STILL);
+  wrong('box', report.resized, (b) => b.kind === bodies.get(b.id)?.kind && sized(b.from, before.get(b.id)) && sized(b.to, bodies.get(b.id)));
+  wrong('port', report.movedPorts, (p) => placed(p.from, oldPins.get(p.id)) && placed(p.to, pins.get(p.id)) && p.from.side === oldPins.get(p.id).side && p.to.side === pins.get(p.id).side);
+  for (const p of report.movedPorts) if ((p.cause === 'spare') !== (!oldPins.get(p.id)?.active && !!pins.get(p.id)?.active)) found.push(`port ${p.id} has the cause ${p.cause}`);
+
+  const was = routesOf(doc, ids, old), now = routesOf(next, nextIds, drawing), added = new Set(report.added.links), listed = new Set(report.reroutedLinks.map((l) => l.id));
+  // Which links are new is the check `links`. A link with more than one possible old route can be in the list or not.
+  compare('link', nextIds.filter((id, i) => {
+    const other = sources[i].from.filter((j) => was[j].text !== now[i].text).length;
+    return added.has(id) || other === sources[i].from.length || (other > 0 && listed.has(id));
+  }), report.reroutedLinks.map((l) => l.id));
+  const shifted = new Set([...report.movedNodes, ...report.resized, ...report.movedPorts].map((o) => o.id)), oldBuses = new Map(old.items.flatMap((b) => (b.mesh ?? []).map(([id]) => [id, b.id])));
+  for (const l of report.reroutedLinks) {
+    const i = nextIds.indexOf(l.id), link = next.links[i], source = sources[i];
+    if (!link || (l.cause === 'new') !== added.has(l.id)) { found.push(`link ${l.id} has the cause ${l.cause}`); continue; }
+    if (added.has(l.id) || !source.sure || !source.from.length) continue;
+    const old = doc.links[source.from[0]], bus = drawing.items.find((b) => b.mesh?.some(([id]) => id === l.id))?.id;
+    if (linkKey(old) !== linkKey(link) && l.cause !== 'edited') found.push(`link ${l.id} was edited and has the cause ${l.cause}`);
+    // Only an object at the link that has another place can relax it.
+    const at = [link.from, link.to].flatMap((end) => [end.node ?? end.group, endText(end)]).concat(bus ?? [], oldBuses.get(ids[source.from[0]]) ?? []);
+    if (l.cause === 'relaxed' && report.level === 1 && !at.some((id) => shifted.has(id))) found.push(`link ${l.id} has the cause relaxed, and nothing at it moved`);
+  }
+
+  const loose = nextIds.filter((id, i) => !added.has(id) && !sources[i].sure && ids.includes(id) && !now[i].bus && !was[ids.indexOf(id)].bus);
+  compare('unreliable link', loose, report.unreliable.filter((u) => u.kind === 'link').map((u) => u.id), 'found');
+  compare('unreliable port', named(drawing).filter((p) => holds(p) && !stays(p)).map((p) => p.id), report.unreliable.filter((u) => u.kind === 'port').map((u) => u.id), 'found');
   return found;
 }
 
@@ -113,9 +182,11 @@ export function editProblems(api, edit, levelOne) {
   const removal = pureRemoval(doc, next, origin);
   if (removal && (report.level !== 2 || report.gain)) {
     const before = byId(old.items), pins = byId(old.pins), at = (b) => [b.x, b.y, b.w, b.h], still = (p, q) => p.side === q.side && near(centre(p), centre(q));
+    // The other ports of a repeated name have another number when one of them goes.
+    const name = (p) => `${p.owner} ${p.id.replace(/#[1-9]\d*$/, '')}`, had = countBy(old.pins, name), has = countBy(drawing.pins, name);
     const moved = [...(report.gain ? ['a gain after a removal'] : []),
-      ...drawing.items.filter((b) => b.kind !== 'mesh' && !sameJson(at(b), at(before.get(b.id)))).map((b) => `${b.kind} ${b.id} moved`),
-      ...drawing.pins.filter((p) => p.kind === 'named' && pins.has(p.id) && !still(p, pins.get(p.id))).map((p) => `port ${p.id} moved`)];
+      ...drawing.items.filter((b) => b.kind !== 'mesh' && !same(at(b), at(before.get(b.id)))).map((b) => `${b.kind} ${b.id} moved`),
+      ...drawing.pins.filter((p) => p.kind === 'named' && had.get(name(p)) === has.get(name(p)) && !still(p, pins.get(p.id))).map((p) => `port ${p.id} moved`)];
     if (report.gain || (moved.length > 0 && levelOne(LONGER, true))) add('removal', moved);
   }
   if (report.level === 2 && !report.gain && levelOne(LONGER)) add('need', ['a longer search finds a valid drawing at level 1']);

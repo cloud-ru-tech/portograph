@@ -4,8 +4,8 @@ import { editProblems } from '../../scripts/edit-checks.mjs';
 
 const base = 'portograph: 3\nnodes: {a: {ports: [p]}, b: {}, c: {}}\nlinks: [[a, b], [b, c]]';
 /** One edit with its result. `origin` as in `edited`. */
-function edit(text: string, origin: number[]) {
-  const doc = parse(base), next = parse(text), saved = saveAutoLayout(doc, autoLayout(doc).recommended.drawing), search = autoLayout(next, { previous: saved, incremental: true });
+function edit(text: string, origin: number[], from = base) {
+  const doc = parse(from), next = parse(text), saved = saveAutoLayout(doc, autoLayout(doc).recommended.drawing), search = autoLayout(next, { previous: saved, incremental: true });
   return structuredClone({ doc, next, ids: linkIds(doc), nextIds: linkIds(next), origin, report: search.incremental!, old: restoreAutoLayout(doc, saved), drawing: search.recommended.drawing });
 }
 const removal = () => edit(base.replace(', [b, c]', ''), [0]), addition = () => edit(base.replace('[b, c]', '[b, c], [a.p, c]'), [0, 1, -1]);
@@ -35,6 +35,69 @@ describe('the rules of the edit corpus', () => {
     gone.report.removed.links.push('a~b');
     expect(checks(e)).toContain('links');
     expect(checks(gone)).toEqual(['links']);
+  });
+  it('tell parallel links with an id of the author apart by it', () => {
+    const one = 'portograph: 3\nnodes: {a: {}, b: {}}\nlinks: [[a, b, {id: left}]]', two = one.replace(']]', '], [a, b, {id: right}]]');
+    const less = () => edit(one, [0], two), more = () => edit(two, [0, -1], one), gone = less(), added = more(), hidden = more();
+    expect([checks(less()), checks(more())]).toEqual([[], []]);
+    gone.report.removed.links = ['left'];
+    added.report.added.links = ['left'];
+    added.report.reroutedLinks = [{ id: 'left', cause: 'new' }];
+    expect(checks(gone)).toEqual(['links']);
+    expect(checks(added)).toEqual(['links', 'report']);
+    // The own list of unreliable links of the report excuses nothing.
+    hidden.report.reroutedLinks = [];
+    hidden.report.unreliable = [{ kind: 'link', id: 'right', reason: '' }];
+    expect(checks(hidden)).toEqual(['report']);
+  });
+  it('permit each answer only where nothing tells the parallel links apart', () => {
+    const two = 'portograph: 3\nnodes: {a: {}, b: {}}\nlinks: [[a, b], [a, b]]', less = () => edit(two.replace(', [a, b]', ''), [1], two), silent = less(), invented = less();
+    expect(checks(less())).toEqual([]);
+    expect(silent.report.unreliable).toHaveLength(1);
+    silent.report.unreliable = [];
+    invented.report.reroutedLinks.push({ id: 'a~b@2', cause: 'edited' });
+    expect(checks(silent)).toEqual(['report']);
+    expect(checks(invented)).toEqual(['report']);
+  });
+  it('find an added or removed node, group or port that the report misses', () => {
+    const more = 'portograph: 3\ngroups: {g: {}}\nnodes: {a: {ports: [p]}, b: {}, c: {}, d: {group: g, ports: [q]}}\nlinks: [[a, b], [b, c]]';
+    for (const list of ['nodes', 'groups', 'ports'] as const) {
+      const added = edit(more, [0, 1]), removed = edit(base, [0, 1], more);
+      expect([checks(added), checks(removed)]).toEqual([[], []]);
+      expect([added.report.added[list].length, removed.report.removed[list].length]).toEqual([1, 1]);
+      added.report.added[list] = [];
+      removed.report.removed[list] = [];
+      expect([checks(added), checks(removed)]).toEqual([['report'], ['report']]);
+    }
+  });
+  it('find a false size of a mesh bus, an unknown link and a wrong place', () => {
+    const mesh = 'portograph: 3\nnodes: {a: {}, b: {}, c: {}, d: {}}\nlinks: [[a, b, {class: sync}], [a, c, {class: sync}], [b, c, {class: sync}]]', sample = () => edit(mesh.replace(']]', '], [c, d]]'), [0, 1, 2, -1], mesh);
+    const size = sample(), ghost = sample(), hidden = sample(), bus = size.drawing.items.find(b => b.mesh)!, { w, h } = bus;
+    expect(checks(sample())).toEqual([]);
+    size.report.resized.push({ id: bus.id, kind: 'mesh', from: { w: w - 4, h }, to: { w, h } });
+    ghost.report.reroutedLinks.push({ id: 'ghost', cause: 'edited' });
+    hidden.drawing.items.find(b => b.mesh)!.w += 4;
+    for (const e of [size, ghost, hidden]) expect(checks(e)).toEqual(['report']);
+    const wrong = sample(), node = wrong.drawing.items.find(b => b.id === 'd')!, to = { x: node.x + node.w / 2 + 10, y: node.y + node.h / 2 };
+    node.x += 10;
+    wrong.report.movedNodes.push({ id: 'd', from: to, to, distance: 0 });
+    expect(checks(wrong)).toEqual(['report']);
+  });
+  it('find a cause that the edit does not have', () => {
+    const e = addition(), link = 'a~b';
+    e.drawing.links.find(w => w.id === link)!.points[0]!.x += 1;
+    e.report.reroutedLinks.push({ id: link, cause: 'obstructed' });
+    expect(checks(e)).toEqual([]);
+    e.report.reroutedLinks.at(-1)!.cause = 'relaxed';
+    expect(checks(e)).toEqual(['report']);
+  });
+  it('take the removal of an idle port as a removal', () => {
+    const sample = () => { const e = edit(base.replace('a: {ports: [p]}', 'a: {}'), [0, 1]), node = e.drawing.items.find(b => b.id === 'c')!, from = { x: node.x + node.w / 2, y: node.y + node.h / 2 }; return { e, node, from }; };
+    const { e, node, from } = sample();
+    expect(checks(e, (_more, firm) => firm)).toEqual([]);
+    node.x += 20;
+    e.report.movedNodes.push({ id: 'c', from, to: { ...from, x: from.x + 20 }, distance: 20 });
+    expect(checks(e, (_more, firm) => firm)).toEqual(['removal']);
   });
   it('find a preferred relation that a gain gives up', () => {
     const e = addition(), related = parse(base.replace('[b, c]', '[b, c], [a.p, c]') + '\nplacement: [{sameRow: [a, b, c], strength: preferred}]'), moved = structuredClone(e.drawing), at = e.drawing.items.find(b => b.id === 'a')!.y;

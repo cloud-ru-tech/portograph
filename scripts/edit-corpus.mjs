@@ -10,7 +10,8 @@
  * failed checks of the corpus on the incremental drawing (save, replay, both exports) and the broken rules of an incremental layout
  * (`edit-checks.mjs`), or `-`. `moved` counts the old nodes with another
  * centre and `way` is the longest move in px, `resized` the old boxes with another size, `ports` the old ports with another place, and `edited`, `obstructed` and `relaxed` the old
- * links with another route. `gain` is the clear gain (crossings + severe detours), `warned` says whether the report has a warning. The summary on standard output has the share of each result and the reasons with their counts.
+ * links with another route. `gain` is the clear gain (crossings + severe detours), `warned` says whether the report has a warning. `worse` marks a
+ * joined edit without a drawing at level 1 whose single edits each have one. That is information and no fault: the edits can meet in one place. The summary on standard output has the share of each result and the reasons with their counts.
  */
 import { createHash } from 'node:crypto';
 import { readFileSync, writeFileSync } from 'node:fs';
@@ -19,13 +20,13 @@ import process from 'node:process';
 import { pathToFileURL } from 'node:url';
 import { ROOT, corpusSheets, elapsed, oneLine, openPipeline, withGateLock } from './gate-lib.mjs';
 import { editProblems } from './edit-checks.mjs';
-import { EDITS, edited } from './edit-lib.mjs';
+import { EDITS, JOINS, edited } from './edit-lib.mjs';
 import { measureLayout } from './sheet-check.mjs';
 import { isSheetWorker, runSheetWorker, sheetPool, sheetWorkers } from './sheet-pool.mjs';
 
 const USAGE = 'npm run edit-corpus -- <out.tsv> [--all | --sheets N] [--part I/N] [--only text] [--no-full]';
 const SAMPLE = 60;
-const COLUMNS = ['file', 'edit', 'target', 'result', 'checks', 'moved', 'way', 'resized', 'ports', 'edited', 'obstructed', 'relaxed', 'gain', 'warned', 'crossingsBefore', 'crossings', 'crossingsFull', 'bends', 'bendsFull', 'lengthRatio', 'areaRatio', 'proposals', 'ms', 'msFull', 'reason'];
+const COLUMNS = ['file', 'edit', 'target', 'result', 'checks', 'moved', 'way', 'resized', 'ports', 'edited', 'obstructed', 'relaxed', 'gain', 'warned', 'worse', 'crossingsBefore', 'crossings', 'crossingsFull', 'bends', 'bendsFull', 'lengthRatio', 'areaRatio', 'proposals', 'ms', 'msFull', 'reason'];
 
 function parseArguments(argv) {
   const options = { out: undefined, count: SAMPLE, only: undefined, full: true, part: [1, 1] };
@@ -71,24 +72,29 @@ function brokenRules(api, doc, next, saved, ids, origin, search) {
 /** The rows of one sheet, one for each edit. */
 export function measureEdits(api, file, text, full = true) {
   const doc = api.parse(text), saved = api.saveAutoLayout(doc, api.autoLayout(doc).recommended.drawing), ids = api.linkIds(doc);
-  return EDITS.flatMap((kind) => {
+  const rows = EDITS.flatMap((kind) => {
     // An exception that no step expects is one ERROR row: it hides no other edit of the sheet.
     try { return measureEdit(api, file, doc, saved, ids, kind, full); }
     catch (error) { return [{ file, edit: kind, target: '-', result: 'ERROR', reason: String(error?.stack ?? error) }]; }
   });
+  // A joined edit has the single edits of the same sheet, so their rows have the answer for each part.
+  const inPlace = new Set(rows.filter((row) => ['level 0', 'level 1'].includes(row.result) || row.gain?.includes('+')).map((row) => row.edit));
+  return rows.map(({ parts, ...row }) => (parts?.every((kind) => inPlace.has(kind)) && !inPlace.has(row.edit) && row.result !== 'ERROR' ? { ...row, worse: 'yes' } : row));
 }
 
 function measureEdit(api, file, doc, saved, ids, kind, full) {
   const change = edited(doc, kind, file, ids);
   if (change === undefined) return [];
   // Through the text form, as a person would give it.
-  const next = api.parse(api.stringifyInput(change.doc)), row = { file, edit: kind, target: change.target, reason: '-' };
+  const next = api.parse(api.stringifyInput(change.doc)), row = { file, edit: kind, target: change.target, parts: change.parts, reason: '-' };
   const ordinary = full ? clock(() => api.autoLayout(next).recommended) : undefined;
   const compared = ordinary ? { crossingsFull: ordinary.value.metrics.crossings, msFull: ordinary.ms } : {};
   const start = performance.now();
   try {
     const { value: search, ms } = clock(() => api.autoLayout(next, { previous: saved, incremental: true }));
     const report = search.incremental, { metrics } = search.recommended, measured = measureLayout(api, next, search);
+    // A larger sheet can need a larger screen than it declares. That is no fault here when the ordinary layout needs it too.
+    if (measured.problems.viewport && api.viewportWarnings((ordinary?.value ?? api.autoLayout(next).recommended).drawing, next).length > 0) delete measured.problems.viewport;
     const problems = { ...measured.problems, ...brokenRules(api, doc, next, saved, ids, change.origin, search) }, names = Object.keys(problems);
     const cause = (name) => report.reroutedLinks.filter((link) => link.cause === name).length;
     return [{ ...row, ...compared, result: `level ${report.level}`, checks: names.join(',') || '-', moved: report.movedNodes.length, way: report.movedNodes.reduce((n, node) => Math.max(n, node.distance), 0),
@@ -117,6 +123,8 @@ function summary(rows) {
       `  moved nodes ${sum(done, 'moved')}, resized ${sum(done, 'resized')}, moved ports ${sum(done, 'ports')}, old links rerouted ${sum(done, 'edited')} edited, ${sum(done, 'obstructed')} obstructed and ${sum(done, 'relaxed')} relaxed`,
       `  crossings ${sum(compared, 'crossings')} against ${sum(compared, 'crossingsFull')} in full, bends ${sum(compared, 'bends')} against ${sum(compared, 'bendsFull')}, time ${(sum(list, 'ms') / 1000).toFixed(1)} s against ${(sum(list, 'msFull') / 1000).toFixed(1)} s`);
   }
+  const worse = rows.filter((row) => row.worse);
+  lines.push(`joined edits without a drawing at level 1, while each single edit has one: ${share(worse.length, rows.filter((row) => row.edit in JOINS).length)}`, ...EDITS.flatMap((kind) => { const n = worse.filter((row) => row.target.split(' + ').some((part) => part.startsWith(`${kind} `))).length; return n > 0 ? [`  ${n}  with ${kind}`] : []; }));
   const reasons = new Map();
   for (const row of rows) if (!row.result.startsWith('level') || row.checks !== '-') reasons.set(cause(row.reason), (reasons.get(cause(row.reason)) ?? 0) + 1);
   lines.push('reasons:', ...[...reasons].sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1)).map(([text, n]) => `  ${n}  ${text}`));
