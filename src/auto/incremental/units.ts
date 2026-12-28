@@ -32,7 +32,7 @@ export function seatUnit(net: Network, unit: Unit, far: readonly Far[], at: Poin
   for (const [i, f] of far.entries()) {
     const id = STAND_IN + i;
     points.set(id, f.at);
-    items.push({ id, kind: 'node', parent: STAND_IN, title: { text: '', font: 12, weight: 400, lineHeight: 1, w: 0, h: 1 }, margin: 0, w: 1, h: 1 });
+    items.push({ id, kind: 'node', title: { text: '', font: 12, weight: 400, lineHeight: 1, w: 0, h: 1 }, margin: 0, w: 1, h: 1 });
     pins.push({ id, owner: id, kind: 'anonymous', active: true, w: 1, h: 1 });
     links.push(f.link.from === f.own ? { ...f.link, from: f.own, to: id } : { ...f.link, from: id, to: f.own });
   }
@@ -216,4 +216,10 @@ function relationFault(stage: Stage, unit: Unit, change: Change, at: Point, size
 export function violation(stage: Stage): string | undefined {
   const { net, bodies, pins } = stage;
   return net.relations && placementErrors(net.relations, { items: [...bodies.values()], pins: [...pins.values()] }).find(isViolation);
+}
+
+/** The items of the requirements that the standing boxes break. */
+export function violated({ net, bodies, pins }: Stage): Set<string> {
+  const { relations } = net, scene = { items: [...bodies.values()], pins: [...pins.values()] };
+  return new Set(relations?.requirements.filter(r => placementErrors({ ...relations, requirements: [r] }, scene).some(isViolation)).flatMap(r => r.ids));
 }

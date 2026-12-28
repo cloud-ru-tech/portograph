@@ -2,6 +2,7 @@ import { center } from '../place.js';
 import type { Kept } from './keep.js';
 import type { Match } from './match.js';
 import type { Give } from './stage.js';
+import { violated } from './units.js';
 import type { Drawing, Network } from '../types.js';
 
 /** What may move at level 2. `released` nodes give up their place; the others give `give` (R-e of the design). */
@@ -12,7 +13,8 @@ export interface Relax { released: ReadonlySet<string>; give?: Give }
 const TOUCHED = 4;
 const NEIGHBOURS = 4;
 
-/** The standing nodes round an edit. `touched`: a link of them, a port or a neighbour on a link is new, changed or gone.
+/** The standing nodes round an edit. `touched`: a link of them, a port or a neighbour on a link is new, changed or gone, or
+ * their places break a placement relation.
  * `beside`: the other nodes in the group of a touched or a new node. `news`: whether a new object needs a place. */
 export interface Nearby { touched: string[]; beside: string[]; news: boolean }
 
@@ -24,6 +26,7 @@ export function nearby(net: Network, old: Drawing, match: Match, kept: Kept): Ne
   for (const l of net.links) if (kept.links.has(l.id)) { touch(l.from); touch(l.to); }
   for (const w of old.links) if (!stays.has(w.id)) { touch(w.from); touch(w.to); }
   for (const { pin } of kept.loose) if (pin.active) touch(pin.id);
+  for (const id of violated(kept.stage)) weight.set(id, (weight.get(id) ?? 0) + 1);
   // A node with many changed links can gain most. Ties go by the id.
   const touched = [...weight].filter(([id]) => stands(id)).sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1)).map(([id]) => id);
   const fresh = net.items.filter(b => !match.bodies.has(b.id)), groups = new Set([...touched.map(id => items.get(id)!.parent), ...fresh.map(b => b.parent)]);

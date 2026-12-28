@@ -6,8 +6,9 @@ import type { Body, Cable, Drawing, Item, Network, Pin, Terminal, Wire } from '.
  * direction. Three names carry no identity on their own, and each has a rule here:
  * - A repeated port (`eth#2`) follows the order of declaration. It is reused only when the owner has as many ports of
  *   that name as before.
- * - A derived id of a parallel link (`a~b@2`) follows the order of the input. The parallel links are paired by their
- *   content, and only when the two sets have the same content.
+ * - A derived id of a parallel link (`a~b@2`) follows the order of the input. The parallel links are paired by what the
+ *   author wrote on them (class, label, metadata). Links that nothing tells apart are paired in their order, and only
+ *   when there are as many of them as before.
  * - A mesh bus and its taps are numbered. A bus goes by its class and its member links, a tap by its bus and its node.
  * An unnamed end goes by its link. */
 
@@ -20,7 +21,8 @@ export interface Match {
   pins: Map<string, Terminal>;
   /** Each link with the wire that it had: the same id, ends and direction. */
   links: Map<string, Wire>;
-  /** Each link of an old id whose ends or direction changed, with the wire of that id. */
+  /** Each link of an old id whose ends or direction changed, with the wire of that id. A link in neither map has no old
+   * wire: no other reader looks for one (R1). */
   former: Map<string, Wire>;
   /** The names that were in both and are not reused. */
   unreliable: Unreliable[];
@@ -49,8 +51,10 @@ function derivedBase(w: Cable, pins: ReadonlyMap<string, Pin>): string | undefin
   return w.id === base || (w.id.startsWith(base + '@') && /^[1-9]\d*$/.test(w.id.slice(base.length + 1))) ? base : undefined;
 }
 
-/** What tells two parallel links with a derived id apart. */
-const content = (w: Cable) => JSON.stringify([w.label?.text, w.class, w.primary]);
+/** What the author wrote on each link, by its id (`linkContent`), in the edited and in the previous topology. */
+export interface Contents { now: ReadonlyMap<string, string>; was: ReadonlyMap<string, string> }
+/** The same from the measured links, for a caller without the documents. It has no metadata. */
+const measured = (links: readonly Cable[]) => new Map(links.map(w => [w.id, JSON.stringify([w.label?.text, w.class])]));
 
 /** Pair each mesh bus with the old bus of its class that shares most member links. Ties go by the id of the old bus. */
 function matchBuses(net: Network, old: Drawing, bodies: Map<string, Body>) {
@@ -65,7 +69,7 @@ function matchBuses(net: Network, old: Drawing, bodies: Map<string, Body>) {
   }
 }
 
-export function matchPrevious(net: Network, old: Drawing): Match {
+export function matchPrevious(net: Network, old: Drawing, contents: Contents = { now: measured(net.links), was: measured(old.links) }): Match {
   const match: Match = { bodies: new Map(), pins: new Map(), links: new Map(), former: new Map(), unreliable: [] };
   const { bodies, pins, links, former, unreliable } = match;
   const oldItems = new Map(old.items.map(b => [b.id, b])), oldPins = new Map(old.pins.map(p => [p.id, p]));
@@ -106,14 +110,13 @@ export function matchPrevious(net: Network, old: Drawing): Match {
     const base = derivedBase(link, newPins), now = base === undefined ? undefined : parallelNow.get(base)!;
     const was = base === undefined ? undefined : parallelBefore.get(base) ?? [];
     if (!now || !was || (now.length < 2 && was.length < 2)) return oldLinks.get(link.id);
-    const texts = (list: readonly Cable[]) => JSON.stringify(list.map(content).sort(compare));
-    if (texts(now) !== texts(was)) {
-      if (oldLinks.has(link.id)) unreliable.push({ kind: 'link', id: link.id, reason: 'the parallel links without an id are not the same set' });
-      return undefined;
-    }
     // Links of equal content are interchangeable: pair them in the order of their numbers.
-    const byNumber = (list: readonly Cable[]) => list.filter(w => content(w) === content(link)).sort((a, b) => a.id.length - b.id.length || compare(a.id, b.id));
-    return byNumber(was)[byNumber(now).findIndex(w => w.id === link.id)] as Wire;
+    const own = contents.now.get(link.id), byNumber = (list: readonly Cable[], of: ReadonlyMap<string, string>) =>
+      list.filter(w => of.get(w.id) === own).sort((a, b) => a.id.length - b.id.length || compare(a.id, b.id));
+    const alike = byNumber(now, contents.now), before = byNumber(was, contents.was);
+    if (own !== undefined && alike.length === before.length) return before[alike.findIndex(w => w.id === link.id)] as Wire;
+    if (oldLinks.has(link.id)) unreliable.push({ kind: 'link', id: link.id, reason: 'nothing tells this link from its parallel links, and the set of them changed' });
+    return undefined;
   };
   for (const link of net.links) {
     const bus = newPins.get(link.to)!.owner;

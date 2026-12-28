@@ -4,7 +4,7 @@ import { expand, overlaps } from '../routing/labels.js';
 import { centredPoints, takesOuterEnd } from '../terminal.js';
 import { PAD } from '../grid/layout.js';
 import { eps } from '../box.js';
-import { apply, bottom, GAPS, hold, hull, meets, membersOf, outline, pinsOf, right, rooms, stretch, type Change, type Give, type Stage } from './stage.js';
+import { apply, bottom, GAPS, hold, hull, meets, membersOf, nameClear, nameShortage, outline, pinsOf, right, rooms, stretch, type Change, type Give, type Stage } from './stage.js';
 import type { Match } from './match.js';
 import type { LinkCause, PortCause } from './report.js';
 import type { Body, Drawing, Item, Network, Pin, Rect, Terminal, Wire } from '../types.js';
@@ -16,8 +16,6 @@ export interface Kept {
   loose: { pin: Pin; old?: Terminal }[];
   links: Map<string, LinkCause>;
   ports: Map<string, PortCause>;
-  /** Whether a box, a port or a wire is not as it was. */
-  changed: boolean;
   /** Edits that no place could satisfy. */
   refused: string[];
 }
@@ -56,7 +54,6 @@ function around(stage: Stage, parent: string | undefined, box: Rect, self: strin
  * the others (level 2). */
 export function keepPrevious(net: Network, old: Drawing, match: Match, released: ReadonlySet<string>, give?: Give): Kept {
   const refused: string[] = [], loose: Kept['loose'] = [], links = new Map<string, LinkCause>(), ports = new Map<string, PortCause>();
-  let changed = false;
   let stage: Stage = { net, bodies: new Map(), pins: new Map(), wires: [], ...(give ? { give } : {}) };
   const parentOf = new Map(net.items.map(b => [b.id, b.parent]));
   const level = (id: string): number => { const up = parentOf.get(id); return up === undefined ? 0 : 1 + level(up); };
@@ -79,7 +76,6 @@ export function keepPrevious(net: Network, old: Drawing, match: Match, released:
     const gone = new Set([id]);
     for (const b of items) if (b.parent !== undefined && gone.has(b.parent)) gone.add(b.id);
     stage = { ...stage, bodies: new Map([...stage.bodies].filter(([b]) => !gone.has(b))), pins: new Map([...stage.pins].filter(([, p]) => !gone.has(p.owner))) };
-    changed = true;
   };
   for (const item of items) if (released.has(item.id) && stage.bodies.has(item.id)) drop(item.id);
   const wrapped = [...items].reverse().filter(b => b.kind === 'group' && !stage.bodies.has(b.id));
@@ -89,29 +85,29 @@ export function keepPrevious(net: Network, old: Drawing, match: Match, released:
     const pad = [PAD, 10].find(p => typeof others(p) !== 'string') ?? PAD;
     stage = apply(stage, { bodies: [wrap(stage, group, pad)], pins: [] });
     elsewhere.add(group.id);
-    changed = true;
   }
   for (const item of items) if (elsewhere.has(item.id) && stage.bodies.has(item.id)) {
     const body = stage.bodies.get(item.id)!, box = outline(stage, body);
     const grown = around(stage, item.parent, box, item.id);
     if (typeof grown === 'string') drop(item.id);
-    else if (grown.bodies.length) { stage = apply(stage, grown); changed = true; }
+    else if (grown.bodies.length) { stage = apply(stage, grown); }
   }
 
   // A box whose content no longer fits grows about its middle; its ports go with their sides.
   for (const item of items) {
     const body = stage.bodies.get(item.id), was = match.bodies.get(item.id);
     if (!body || !was || (was.title.w === body.title.w && was.title.h === body.title.h)) continue;
-    const own = pinsOf(stage, body.id), deep = (sides: string) => Math.max(0, ...own.filter(p => sides.includes(p.side)).map(p => Math.ceil((p.side === 'N' || p.side === 'S' ? p.h : p.w) / 2)));
-    const node = body.kind === 'node', wide = Math.max(0, (body.title.w + (node ? 8 + 2 * deep('WE') : 12) - body.w) / 2);
-    const high = node ? Math.max(0, (body.title.h + 6 + 2 * deep('NS') - body.h) / 2) : 0;
+    const own = pinsOf(stage, body.id), node = body.kind === 'node';
+    // The old box first: the name stays where it was, or it moves between the ports.
+    const place = node ? [body.titleBox, seatedName(body, own)].find(r => nameClear(body, r, own)) : undefined;
+    if (place) { stage = apply(stage, { bodies: [{ ...body, titleBox: place }], pins: [] }); continue; }
+    const { wide, high } = node ? nameShortage(body, own) : { wide: Math.max(0, Math.ceil((body.title.w + 12 - body.w) / 2)), high: 0 };
     if (wide || high) {
-      const change = stretch(stage, body, { ...(wide ? body.mesh ? { E: Math.ceil(2 * wide) } : { W: Math.ceil(wide), E: Math.ceil(wide) } : {}), ...(high ? { N: Math.ceil(high), S: Math.ceil(high) } : {}) });
+      const change = stretch(stage, body, { ...(wide ? body.mesh ? { E: 2 * wide } : { W: wide, E: wide } : {}), ...(high ? { N: high, S: high } : {}) });
       const next = apply(stage, change), box = outline(next, change.bodies[0]!);
       const outer = around(next, item.parent, box, item.id, outline(stage, body));
       if (typeof outer === 'string') { refused.push(`The content of ${item.kind} ${item.id} no longer fits its box, and the box cannot grow: ${outer}`); continue; }
       stage = apply(next, outer);
-      changed = true;
       for (const p of change.pins) ports.set(p.id, p.active ? 'edited' : 'grown');
     }
     const next = stage.bodies.get(item.id)!, copy = { ...next };
@@ -131,7 +127,6 @@ export function keepPrevious(net: Network, old: Drawing, match: Match, released:
     const fits = now && onFace(now, body, eps) && !overlaps(now, body.titleBox) &&
       ((now.w === was!.w && now.h === was!.h) || !pinsOf(stage, body.id).some(p => p.id !== pin.id && overlaps(p, now)));
     if (fits && !(pin.active && !was!.active)) continue;
-    changed = true;
     if (was) ports.set(pin.id, fits ? 'spare' : 'edited');
     loose.push({ pin, ...(now ? { old: now } : {}) });
   }
@@ -144,18 +139,18 @@ export function keepPrevious(net: Network, old: Drawing, match: Match, released:
   const known = new Set([...old.links.map(w => w.id), ...old.items.flatMap(b => b.mesh?.map(([id]) => id) ?? [])]);
   for (const link of net.links) {
     const was = match.links.get(link.id), a = stage.pins.get(link.from), b = stage.pins.get(link.to);
-    if (!was) { links.set(link.id, match.former.has(link.id) || known.has(link.id) ? 'edited' : 'new'); changed = true; continue; }
+    if (!was) { links.set(link.id, match.former.has(link.id) || known.has(link.id) ? 'edited' : 'new'); continue; }
     const from = match.pins.get(link.from)!, to = match.pins.get(link.to)!;
     const still = (p: Terminal | undefined, q: Terminal) => p && p.side === q.side && Math.abs(center(p).x - center(q).x) < eps && Math.abs(center(p).y - center(q).y) < eps;
-    if (!still(a, from) || !still(b, to)) { links.set(link.id, relaxed(link.from) || relaxed(link.to) ? 'relaxed' : 'edited'); changed = true; continue; }
+    if (!still(a, from) || !still(b, to)) { links.set(link.id, relaxed(link.from) || relaxed(link.to) ? 'relaxed' : 'edited'); continue; }
     // A port that is shared now has no outer end: the link starts at the middle of the port again.
     const centred = was.outerEnds && !((was.outerEnds === 'to' || takesOuterEnd(a!)) && (was.outerEnds === 'from' || takesOuterEnd(b!)));
-    if (centred) { links.set(link.id, 'edited'); changed = true; }
+    if (centred) { links.set(link.id, 'edited'); }
     const label = link.label && was.label && link.label.w === was.label.w && link.label.h === was.label.h;
     wires.push({ ...link, points: centred ? centredPoints(was, from, to) : was.points, ...(label && was.labelBox ? { labelBox: was.labelBox } : {}),
       ...(label && was.labelSegment !== undefined ? { labelSegment: was.labelSegment } : {}), ...(was.trace !== undefined && was.primary === link.primary ? { trace: was.trace } : {}),
       ...(was.outerEnds && !centred ? { outerEnds: was.outerEnds } : {}) });
   }
-  return { stage: { ...stage, wires }, loose, links, ports, changed: changed || net.items.length !== old.items.length || net.links.length !== old.links.length || net.pins.length !== old.pins.length, refused };
+  return { stage: { ...stage, wires }, loose, links, ports, refused };
 }
 

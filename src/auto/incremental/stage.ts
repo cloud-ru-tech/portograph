@@ -47,6 +47,16 @@ export const GAPS = [GAP, 20, 12] as const;
 /** The room of a member inside its frame, in px, that needs no growth. `fitFrames` keeps the same. */
 const INNER = 8;
 
+/** Whether the name of a node stands in its box and clear of its ports. */
+export const nameClear = (body: Body, titleBox: Rect, pins: readonly Terminal[]) => holds(body, titleBox) && !pins.some(p => overlaps(p, titleBox));
+/** How far each side of a node must move outward, so that its name has room between the ports: 3 px beside it and 2 px
+ * above and below it. The inner halves of two sides count each for its own side, as in `seatedName`. */
+export function nameShortage(body: Body, pins: readonly Terminal[]) {
+  const flat = (p: Terminal) => p.side === 'N' || p.side === 'S';
+  const deep = (side: Face) => pins.reduce((n, p) => p.side === side ? Math.max(n, Math.ceil((flat(p) ? p.h : p.w) / 2)) : n, 0);
+  return { wide: Math.max(0, Math.ceil((deep('W') + deep('E') + body.title.w + 6 - body.w) / 2)), high: Math.max(0, Math.ceil((deep('N') + deep('S') + body.title.h + 4 - body.h) / 2)) };
+}
+
 /** Move the sides of a frame outward. The title keeps its place along the frame and goes with its edge. A terminal on a
  * side that moves goes with the side. */
 export function stretch(stage: Stage, body: Body, by: Partial<Record<Face, number>>): Change {

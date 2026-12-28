@@ -5,7 +5,8 @@
 import { createHash } from 'node:crypto';
 
 /** The kinds of edit, in report order. */
-export const EDITS = ['add-leaf-1', 'add-leaf-2', 'remove-leaf', 'remove-hub', 'add-link', 'remove-link'];
+export const EDITS = ['add-leaf-1', 'add-leaf-2', 'remove-leaf', 'remove-hub', 'add-link', 'remove-link',
+  'add-group', 'add-duo', 'regroup', 'rename-short', 'rename-long', 'reverse-link', 'remove-parallel'];
 
 /** A sequence of numbers from 0 to 1 that depends on `seed` only. */
 export function seeded(seed) {
@@ -49,16 +50,15 @@ function dropLinks(doc, gone, ids) {
   const names = new Set([...gone].map((i) => ids[i]));
   doc.links = doc.links.filter((_, i) => !gone.has(i));
   if (doc.primaryPath) {
-    doc.primaryPath = doc.primaryPath.filter((id) => !names.has(id));
-    if (doc.primaryPath.length === 0) delete doc.primaryPath;
+    // The path is one continuous run of links: it can lose links at its ends only.
+    const kept = doc.primaryPath.flatMap((id, i) => (names.has(id) ? [] : [i])), whole = kept.every((i, k) => k === 0 || i === kept[k - 1] + 1);
+    if (whole && kept.length > 0) doc.primaryPath = kept.map((i) => doc.primaryPath[i]);
+    else delete doc.primaryPath;
   }
 }
 
-function dropNode(doc, id, ids) {
-  dropLinks(doc, new Set(doc.links.flatMap((link, i) => (link.from.node === id || link.to.node === id ? [i] : []))), ids);
-  delete doc.nodes[id];
-  if (doc.peers) doc.peers = doc.peers.map((set) => set.filter((name) => name !== id)).filter((set) => set.length > 1);
-  if (doc.duos) for (const [name, duo] of Object.entries(doc.duos)) if (duo.nodes.includes(id)) delete doc.duos[name];
+/** Remove `id` from every placement relation. */
+function dropRelations(doc, id) {
   if (doc.placement) {
     doc.placement = doc.placement.flatMap((relation) => {
       if (relation.above) return relation.above.includes(id) ? [] : [relation];
@@ -66,7 +66,16 @@ function dropNode(doc, id, ids) {
       return sameRow.length > 1 ? [{ ...relation, sameRow }] : [];
     });
   }
-  for (const key of ['peers', 'placement']) if (doc[key]?.length === 0) delete doc[key];
+  if (doc.placement?.length === 0) delete doc.placement;
+}
+
+function dropNode(doc, id, ids) {
+  dropLinks(doc, new Set(doc.links.flatMap((link, i) => (link.from.node === id || link.to.node === id ? [i] : []))), ids);
+  delete doc.nodes[id];
+  if (doc.peers) doc.peers = doc.peers.map((set) => set.filter((name) => name !== id)).filter((set) => set.length > 1);
+  if (doc.duos) for (const [name, duo] of Object.entries(doc.duos)) if (duo.nodes.includes(id)) delete doc.duos[name];
+  dropRelations(doc, id);
+  if (doc.peers?.length === 0) delete doc.peers;
   if (doc.duos && Object.keys(doc.duos).length === 0) delete doc.duos;
 }
 
@@ -108,6 +117,66 @@ export function edited(source, kind, seed, ids) {
     const [a, b] = pick(random, pairs);
     doc.links.push({ from: endOn(doc, a, 'new1'), to: endOn(doc, b, 'new1') });
     return { doc, target: `${a} to ${b}` };
+  }
+  if (kind === 'add-group') {
+    // A new site: a group with one node that hangs on an old node.
+    if (linked.length === 0) return undefined;
+    const hub = pick(random, linked), taken = (id) => id in doc.nodes || id in doc.groups || id in (doc.duos ?? {});
+    let group = 'newgroup', id = 'added';
+    while (taken(group)) group += 'x';
+    while (taken(id)) id += 'x';
+    doc.groups[group] = { label: 'New group' };
+    doc.nodes[id] = { group, ports: [] };
+    doc.links.push({ from: endOn(doc, hub, 'new1'), to: { node: id } });
+    return { doc, target: `${id} in ${group} on ${hub}` };
+  }
+  if (kind === 'add-duo') {
+    const paired = new Set(Object.values(doc.duos ?? {}).flatMap((duo) => duo.nodes)), free = nodes.filter((id) => !paired.has(id)), pairs = [];
+    for (const [i, a] of free.entries()) for (const b of free.slice(i + 1)) if (doc.nodes[a].group === doc.nodes[b].group) pairs.push([a, b]);
+    if (pairs.length === 0) return undefined;
+    // Two linked nodes first, as a redundant pair is.
+    const direct = pairs.filter(([a, b]) => near.get(a).includes(b)), [a, b] = pick(random, direct.length > 0 ? direct : pairs);
+    let id = 'newduo';
+    while (id in doc.nodes || id in doc.groups || id in (doc.duos ?? {})) id += 'x';
+    doc.duos = { ...doc.duos, [id]: { nodes: [a, b], label: 'Pair' } };
+    return { doc, target: `${id} of ${a} and ${b}` };
+  }
+  if (kind === 'regroup') {
+    const held = new Set(Object.values(doc.duos ?? {}).flatMap((duo) => duo.nodes)), groups = [...new Set(nodes.map((id) => doc.nodes[id].group).filter((id) => id !== undefined))].sort();
+    const moves = nodes.filter((id) => !held.has(id)).flatMap((id) => groups.filter((group) => group !== doc.nodes[id].group).map((group) => [id, group]));
+    if (moves.length === 0) return undefined;
+    const [id, group] = pick(random, moves);
+    doc.nodes[id].group = group;
+    // Its old relations can contradict the new group.
+    dropRelations(doc, id);
+    return { doc, target: `${id} to ${group}` };
+  }
+  if (kind === 'rename-short' || kind === 'rename-long') {
+    const id = pick(random, nodes), name = (typeof doc.nodes[id].label === 'string' ? doc.nodes[id].label : undefined) ?? id;
+    const label = kind === 'rename-short' ? name.slice(0, Math.max(1, Math.floor(name.length / 2))).trim() || 'n' : `${name} and more`;
+    if (label === name) return undefined;
+    doc.nodes[id].label = label;
+    return { doc, target: `${id} to ${label}` };
+  }
+  if (kind === 'reverse-link') {
+    // An end inside a frame gives a link another meaning, so take a link between two nodes.
+    const at = doc.links.flatMap((link, i) => (link.from.node !== undefined && link.to.node !== undefined && !doc.primaryPath?.includes(ids[i]) ? [i] : []));
+    if (at.length === 0) return undefined;
+    const i = pick(random, at), { from, to } = doc.links[i];
+    doc.links[i] = { ...doc.links[i], from: to, to: from };
+    return { doc, target: ids[i] };
+  }
+  if (kind === 'remove-parallel') {
+    const sets = new Map();
+    for (const [i, { from, to }] of doc.links.entries()) {
+      const key = JSON.stringify([from.node ?? from.group, to.node ?? to.group].sort());
+      sets.set(key, [...(sets.get(key) ?? []), i]);
+    }
+    const parallel = [...sets.values()].filter((set) => set.length > 1).flat();
+    if (parallel.length === 0) return undefined;
+    const i = pick(random, parallel);
+    dropLinks(doc, new Set([i]), ids);
+    return { doc, target: ids[i] };
   }
   if (doc.links.length < 2) return undefined;
   const at = Math.min(doc.links.length - 1, Math.floor(random() * doc.links.length));

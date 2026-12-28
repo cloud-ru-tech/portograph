@@ -1,13 +1,15 @@
 import { encounters } from '../crossing.js';
+import { isMeshTap } from '../mesh.js';
 import { center } from '../place.js';
 import type { Match, Unreliable } from './match.js';
-import type { Cable, Drawing, Face, Item, Network, Pin, Point, Size } from '../types.js';
+import type { Drawing, Face, Network, Point, Size } from '../types.js';
 
 /** What an incremental layout did to the previous drawing. The moves, sizes and wires come from a comparison of the two
  * drawings, not from the steps that made them (CODING_STANDARDS R5); only the causes come from the steps. */
 
 /** `new`: a link that was not there. `edited`: its ends, its direction, its label or one of its end objects changed.
- * `obstructed`: a new or changed object stands on the old route. `relaxed`: an end object gave up its place. */
+ * `obstructed`: a new or changed object stands on the old route. `relaxed`: an
+ * object at the link gave up its place, at level 2 or in a full layout. */
 export type LinkCause = 'new' | 'edited' | 'obstructed' | 'relaxed';
 /** `spare`: the first link of an idle port. `edited`: the label, the links or the owner of the port changed. `grown`: an
  * idle port on a side of a box that grew. `yielded`: an idle port that gave its place to a port with a link. `relaxed`:
@@ -28,7 +30,8 @@ export interface IncrementalReport {
   resized: { id: string; kind: 'node' | 'group' | 'mesh'; from: Size; to: Size }[];
   /** Ports in both drawings with another side or place. A port that only went with its node is not here. */
   movedPorts: { id: string; from: PortPlace; to: PortPlace; cause: PortCause }[];
-  /** Every link with a new route, the links that were not there too. */
+  /** Every link of the author with a new route, the links that were not there too. A link in a mesh bus has the route of
+   * the taps of its two nodes. */
   reroutedLinks: { id: string; cause: LinkCause }[];
   /** Repeated or derived names that are in both inputs and prove no identity. Their old geometry was not reused. */
   unreliable: Unreliable[];
@@ -64,16 +67,34 @@ export function countCrossings(d: Pick<Drawing, 'links'>): number {
 
 export interface Causes { links: ReadonlyMap<string, LinkCause>; ports: ReadonlyMap<string, PortCause> }
 
-export function describe(net: Network, old: Drawing, next: Drawing, match: Match, causes: Causes, level: IncrementalReport['level'],
+interface Route { bus: boolean; runs: Point[][] }
+/** The route of each link of the author, by its id. A link in a mesh bus has no wire of its own: its route is the taps of
+ * its two nodes. The taps are no links of the author. */
+function routes(d: Pick<Drawing, 'items' | 'pins' | 'links'>): Map<string, Route> {
+  const pins = new Map(d.pins.map(p => [p.id, p])), items = new Map(d.items.map(b => [b.id, b])), found = new Map<string, Route>(), taps = new Map<string, Drawing['links']>();
+  for (const w of d.links) {
+    if (!isMeshTap(w, pins, items)) { found.set(w.id, { bus: false, runs: [w.points] }); continue; }
+    const bus = pins.get(w.to)!.owner;
+    taps.set(bus, [...(taps.get(bus) ?? []), w]);
+  }
+  for (const b of d.items) for (const [id, ...ends] of b.mesh ?? []) {
+    // An end reads `node` or `node.port`. An id can hold a dot, so the longest owner is the right one.
+    const tapOf = (end: string) => (taps.get(b.id) ?? []).filter(w => { const { owner } = pins.get(w.from)!; return end === owner || end.startsWith(owner + '.'); })
+      .sort((p, q) => pins.get(q.from)!.owner.length - pins.get(p.from)!.owner.length)[0];
+    found.set(id, { bus: true, runs: ends.flatMap(end => { const w = tapOf(end); return w ? [w.points] : []; }) });
+  }
+  return found;
+}
+const sameRoute = (a: Route, b: Route) => a.bus === b.bus && a.runs.length === b.runs.length &&
+  a.runs.every((run, i) => run.length === b.runs[i]!.length && run.every((p, k) => near(p, b.runs[i]![k]!)));
+
+/** `level`: what the search did. 1 becomes 0 when the accepted drawing shows no change of geometry (R5). */
+export function describe(net: Network, old: Drawing, next: Drawing, match: Match, causes: Causes, level: 1 | 2 | 'full',
   work: IncrementalReport['work'], fallback?: string[]): IncrementalReport {
   const byId = <T extends { id: string }>(list: readonly T[]) => [...list].sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
   const keptBodies = new Set([...match.bodies.values()].map(b => b.id)), keptPins = new Set([...match.pins.values()].map(p => p.id));
-  // A link in a mesh bus has no wire of its own, and the taps of a bus are no links of the author.
-  const linked = (d: { items: readonly Item[]; pins: readonly Pin[]; links: readonly Cable[] }) => {
-    const buses = new Set(d.items.filter(b => b.mesh).map(b => b.id)), taps = new Set(d.pins.filter(p => buses.has(p.owner)).map(p => p.id));
-    return new Set([...d.links.filter(w => !taps.has(w.from) && !taps.has(w.to)).map(w => w.id), ...d.items.flatMap(b => b.mesh?.map(([id]) => id) ?? [])]);
-  };
-  const oldLinks = linked(old), newLinks = linked(net), only = (a: ReadonlySet<string>, b: ReadonlySet<string>) => [...a].filter(id => !b.has(id)).sort();
+  const before = routes(old), after = routes(next), oldLinks = new Set(before.keys()), newLinks = new Set(after.keys());
+  const only = (a: ReadonlySet<string>, b: ReadonlySet<string>) => [...a].filter(id => !b.has(id)).sort();
   const named = (list: readonly { id: string; kind: string }[]) => (kind: string, kept: { has(id: string): boolean }) => list.filter(b => b.kind === kind && !kept.has(b.id)).map(b => b.id).sort();
   const objects = (d: Pick<Network, 'items' | 'pins'>, bodies: { has(id: string): boolean }, pins: { has(id: string): boolean }, links: string[]): ObjectChange => ({
     nodes: named(d.items)('node', bodies), groups: named(d.items)('group', bodies), ports: named(d.pins)('named', pins), links,
@@ -95,12 +116,16 @@ export function describe(net: Network, old: Drawing, next: Drawing, match: Match
     const way = a && a.w === b.w && a.h === b.h ? { x: b.x - a.x, y: b.y - a.y } : { x: 0, y: 0 };
     if (from.side !== to.side || !near({ x: from.x + way.x, y: from.y + way.y }, to)) movedPorts.push({ id: p.id, from, to, cause: causes.ports.get(p.id) ?? (was.active ? 'relaxed' : 'grown') });
   }
-  const reroutedLinks = byId(next.links).flatMap(w => {
-    const was = match.links.get(w.id), same = was && was.points.length === w.points.length && was.points.every((p, i) => near(p, w.points[i]!));
-    return same ? [] : [{ id: w.id, cause: causes.links.get(w.id) ?? (oldLinks.has(w.id) ? 'edited' as const : 'new' as const) }];
+  const reroutedLinks = [...after].sort(([a], [b]) => a < b ? -1 : 1).flatMap(([id, route]) => {
+    const wire = match.links.get(id), was = route.bus ? before.get(id) : wire && { bus: false, runs: [wire.points] };
+    if (was && sameRoute(was, route)) return [];
+    // A link that is as it was moved with the objects round it; one without its old wire was edited.
+    return [{ id, cause: !oldLinks.has(id) ? 'new' as const : causes.links.get(id) ?? (wire || (route.bus && was?.bus) ? 'relaxed' as const : 'edited' as const) }];
   });
+  const added = objects(net, match.bodies, match.pins, only(newLinks, oldLinks)), removed = objects(old, keptBodies, keptPins, only(oldLinks, newLinks));
+  const still = ![movedNodes, resized, movedPorts, reroutedLinks, ...Object.values(added), ...Object.values(removed)].some(list => list.length);
   return {
-    level, added: objects(net, match.bodies, match.pins, only(newLinks, oldLinks)), removed: objects(old, keptBodies, keptPins, only(oldLinks, newLinks)),
+    level: level === 1 && still ? 0 : level, added, removed,
     movedNodes, resized, movedPorts, reroutedLinks, unreliable: match.unreliable,
     crossings: { before: countCrossings(old), after: countCrossings(next) }, ...(fallback ? { fallback } : {}), work,
   };

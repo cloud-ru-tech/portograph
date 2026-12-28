@@ -3,7 +3,7 @@ import { sizeUnit } from '../evaluate.js';
 import { seatedOutward } from '../place.js';
 import { gainOf, gainSteps, GAIN, hopeful, passes, surplus, type Gain, type GainLimit } from './gain.js';
 import { keepPrevious, type Kept } from './keep.js';
-import { matchPrevious, type Match } from './match.js';
+import { matchPrevious, type Contents, type Match } from './match.js';
 import { propose, taskOf, type Choice, type Drawn } from './propose.js';
 import { nearby, repairs, type Relax } from './relax.js';
 import { describe, IncrementalLayoutError, type IncrementalReport } from './report.js';
@@ -12,6 +12,7 @@ import type { Candidate } from '../ranking.js';
 import type { Drawing, Network } from '../types.js';
 
 export { IncrementalLayoutError, type IncrementalReport } from './report.js';
+export type { Contents } from './match.js';
 
 /** The complete drawings that one search can try (R4): for one level or one step of level 2, and for one trial of a clear
  * gain, which starts from a valid drawing. */
@@ -32,7 +33,7 @@ type Better = (a: Drawn, b: Drawn) => boolean;
 
 /** Everything that the searches of one edit share. */
 interface Edit { net: Network; old: Drawing; match: Match; unit: number; outward: boolean; work: IncrementalReport['work'] }
-interface Found { best?: Drawn; trials: Drawn[]; reasons: string[]; kept: Kept; news: boolean }
+interface Found { best?: Drawn; trials: Drawn[]; reasons: string[]; kept: Kept }
 
 const priceOf = (edit: Edit, d: Drawn) => d.metrics.cost + UNTIDY * d.untidy + WAY * d.moved.way / edit.unit;
 /** The order of valid drawings: fewer moved nodes, fewer new routes of old links, fewer clear detours of the drawn links,
@@ -42,9 +43,9 @@ const calmer = (edit: Edit): Better => (a, b) => (a.moved.nodes - b.moved.nodes 
 
 /** The descent of one search: change one choice, draw the whole sheet, keep the better drawing. */
 function search(edit: Edit, { released, give }: Relax, better: Better, proposals: number, scans: number): Found {
-  const { net, old, match, unit, outward, work } = edit, kept = keepPrevious(net, old, match, released, give), task = taskOf(net, old, kept, released, unit, outward);
-  const news = task.units.length > 0, trials: Drawn[] = [], reasons = new Set<string>(), wires: WireWork = { wires: 0, scans: 0, exhausted: 0 };
-  if (kept.refused.length) return { trials, reasons: kept.refused, kept, news };
+  const { net, old, match, unit, outward, work } = edit, kept = keepPrevious(net, old, match, released, give), task = taskOf(net, old, match, kept, released, unit, outward);
+  const trials: Drawn[] = [], reasons = new Set<string>(), wires: WireWork = { wires: 0, scans: 0, exhausted: 0 };
+  if (kept.refused.length) return { trials, reasons: kept.refused, kept };
   let count = 0;
   function attempt(choice: Choice): Trial | Refused {
     count++;
@@ -70,7 +71,7 @@ function search(edit: Edit, { released, give }: Relax, better: Better, proposals
     }
   }
   work.proposals += count; work.wires += wires.wires; work.scans += wires.scans; work.exhausted += wires.exhausted;
-  return { ...('drawing' in best ? { best } : {}), trials, reasons: [...reasons], kept, news };
+  return { ...('drawing' in best ? { best } : {}), trials, reasons: [...reasons], kept };
 }
 
 /**
@@ -85,31 +86,31 @@ function search(edit: Edit, { released, give }: Relax, better: Better, proposals
  * and the first step with a valid drawing gives the result. When level 1 has one, a node near the edit moves only for a
  * clear gain (`limit`).
  */
-export function layoutIncrement(net: Network, old: Drawing, limit: GainLimit = GAIN): { candidate: Candidate; report: IncrementalReport } {
-  const { base, level, reasons, edit, kept, news } = standing(net, old);
+export function layoutIncrement(net: Network, old: Drawing, contents?: Contents, limit: GainLimit = GAIN): { candidate: Candidate; report: IncrementalReport } {
+  const { base, level, reasons, edit, kept } = standing(net, old, contents);
   if (!base) throw new IncrementalLayoutError(reasons);
   const gain = level === 1 ? clearGain(edit, kept, base, limit) : undefined, { drawing, metrics, links, ports } = gain?.drawn ?? base;
   const first: Candidate = { engine: 'general', variant: -1, strategy: 'incremental', drawing, metrics };
   const { candidate } = links.size ? correctEndExits(net, first, new Set(links.keys())) : { candidate: first };
-  const report = describe(net, old, candidate.drawing, edit.match, { links, ports }, gain ? 2 : level === 1 && !kept.changed && !news ? 0 : level, edit.work);
+  const report = describe(net, old, candidate.drawing, edit.match, { links, ports }, gain ? 2 : level, edit.work);
   return { candidate, report: gain ? { ...report, gain: { crossings: gain.crossings, detours: gain.detours } } : report };
 }
 
 /** The drawing with the least motion: at level 1, or at the first step of level 2 that has one. */
-function standing(net: Network, old: Drawing) {
-  const edit: Edit = { net, old, match: matchPrevious(net, old), unit: sizeUnit(net), outward: seatedOutward(old.pins), work: { proposals: 0, refused: 0, wires: 0, scans: 0, exhausted: 0 } };
-  const still = search(edit, { released: new Set() }, calmer(edit), PROPOSALS, SCANS), { kept, news } = still;
+function standing(net: Network, old: Drawing, contents?: Contents) {
+  const edit: Edit = { net, old, match: matchPrevious(net, old, contents), unit: sizeUnit(net), outward: seatedOutward(old.pins), work: { proposals: 0, refused: 0, wires: 0, scans: 0, exhausted: 0 } };
+  const still = search(edit, { released: new Set() }, calmer(edit), PROPOSALS, SCANS), { kept } = still;
   let { reasons } = still;
-  if (still.best) return { edit, kept, news, base: still.best, level: 1 as const, reasons };
+  if (still.best) return { edit, kept, base: still.best, level: 1 as const, reasons };
   for (const step of repairs(nearby(net, old, edit.match, kept))) {
     const found = step.map(relax => search(edit, relax, calmer(edit), PROPOSALS, SCANS)), better = calmer(edit);
     const base = found.flatMap(f => f.best ?? []).reduce<Drawn | undefined>((a, b) => a && !better(b, a) ? a : b, undefined);
-    if (base) return { edit, kept, news, base, level: 2 as const, reasons };
+    if (base) return { edit, kept, base, level: 2 as const, reasons };
     // The reasons that stay when more objects may move are the ones that a reader can act on.
     const left = found.flatMap(f => f.reasons);
     if (left.length) reasons = [...new Set(left)];
   }
-  return { edit, kept, news, base: undefined, level: 2 as const, reasons };
+  return { edit, kept, base: undefined, level: 2 as const, reasons };
 }
 
 /** The drawings with a node near the edit in another place, compared with the valid drawing `base` of level 1. */
@@ -137,12 +138,16 @@ export function gainTrials(net: Network, old: Drawing, limit: GainLimit) {
   return base && level === 1 ? { base, unit: edit.unit, gains: hopeful(base, edit.unit, limit) ? gains(edit, kept, base) : [] } : undefined;
 }
 
-/** The report of an input without an edit: the previous drawing itself is the result. */
-export function unchanged(net: Network, drawing: Drawing): IncrementalReport {
-  return describe(net, drawing, drawing, matchPrevious(net, drawing), { links: new Map(), ports: new Map() }, 0, { proposals: 0, refused: 0, wires: 0, scans: 0, exhausted: 0 });
+const IDLE = { proposals: 0, refused: 0, wires: 0, scans: 0, exhausted: 0 };
+const NO_CAUSES = { links: new Map(), ports: new Map() };
+
+/** The report of an input without an edit: the previous drawing itself is the result. `net` is the network that the
+ * replay reads (`snapshotNetwork`): an old file can hold the links of a mesh one by one. */
+export function unchanged(net: Network, drawing: Drawing, contents?: Contents): IncrementalReport {
+  return describe(net, drawing, drawing, matchPrevious(net, drawing, contents), NO_CAUSES, 1, IDLE);
 }
 
 /** The report of the ordinary layout that `allowFull` permits after an incremental one found no drawing. */
-export function fullReport(net: Network, old: Drawing, next: Drawing, reasons: string[]): IncrementalReport {
-  return describe(net, old, next, matchPrevious(net, old), { links: new Map(), ports: new Map() }, 'full', { proposals: 0, refused: 0, wires: 0, scans: 0, exhausted: 0 }, reasons);
+export function fullReport(net: Network, old: Drawing, next: Drawing, reasons: string[], contents?: Contents): IncrementalReport {
+  return describe(net, old, next, matchPrevious(net, old, contents), NO_CAUSES, 'full', IDLE, reasons);
 }

@@ -5,10 +5,10 @@
  *
  * Each sheet is laid out, saved, and changed by each seeded edit (`edit-lib.mjs`). The edited sheet is laid out with `incremental` on the
  * saved layout, and again in full for the comparison. The default is a fixed sample of 60 sheets, about a minute; `--all` takes every sheet.
- * Columns (`COLUMNS` below): `result` is `level 0`, `level 1`, `none` (no incremental drawing, `reason` says why) or `ERROR`. `checks` are the
+ * Columns (`COLUMNS` below): `result` is `level 0`, `level 1`, `level 2`, `none` (no incremental drawing, `reason` says why) or `ERROR`. `checks` are the
  * failed checks of the corpus on the incremental drawing (save, replay, both exports), or `-`. `moved` counts the old nodes with another
- * centre, `resized` the old boxes with another size, `ports` the old ports with another place, and `edited` and `obstructed` the old links
- * with another route. The summary on standard output has the share of each result and the reasons with their counts.
+ * centre and `way` is the longest move in px, `resized` the old boxes with another size, `ports` the old ports with another place, and `edited`, `obstructed` and `relaxed` the old
+ * links with another route. `gain` is the clear gain (crossings + severe detours), `warned` says whether the report has a warning. The summary on standard output has the share of each result and the reasons with their counts.
  */
 import { createHash } from 'node:crypto';
 import { readFileSync, writeFileSync } from 'node:fs';
@@ -22,7 +22,7 @@ import { isSheetWorker, runSheetWorker, sheetPool, sheetWorkers } from './sheet-
 
 const USAGE = 'npm run edit-corpus -- <out.tsv> [--all | --sheets N] [--only text] [--no-full]';
 const SAMPLE = 60;
-const COLUMNS = ['file', 'edit', 'target', 'result', 'checks', 'moved', 'resized', 'ports', 'edited', 'obstructed', 'crossingsBefore', 'crossings', 'crossingsFull', 'bends', 'bendsFull', 'lengthRatio', 'areaRatio', 'proposals', 'ms', 'msFull', 'reason'];
+const COLUMNS = ['file', 'edit', 'target', 'result', 'checks', 'moved', 'way', 'resized', 'ports', 'edited', 'obstructed', 'relaxed', 'gain', 'warned', 'crossingsBefore', 'crossings', 'crossingsFull', 'bends', 'bendsFull', 'lengthRatio', 'areaRatio', 'proposals', 'ms', 'msFull', 'reason'];
 
 function parseArguments(argv) {
   const options = { out: undefined, count: SAMPLE, only: undefined, full: true };
@@ -54,25 +54,34 @@ const clock = (work) => {
 export function measureEdits(api, file, text, full = true) {
   const doc = api.parse(text), saved = api.saveAutoLayout(doc, api.autoLayout(doc).recommended.drawing), ids = api.linkIds(doc);
   return EDITS.flatMap((kind) => {
-    const change = edited(doc, kind, file, ids);
-    if (change === undefined) return [];
-    // Through the text form, as a person would give it.
-    const next = api.parse(api.stringifyInput(change.doc)), row = { file, edit: kind, target: change.target, reason: '-' };
-    const ordinary = full ? clock(() => api.autoLayout(next).recommended) : undefined;
-    const start = performance.now();
-    try {
-      const { value: search, ms } = clock(() => api.autoLayout(next, { previous: saved, incremental: true }));
-      const report = search.incremental, { metrics } = search.recommended, measured = measureLayout(api, next, search);
-      const cause = (name) => report.reroutedLinks.filter((link) => link.cause === name).length;
-      return [{ ...row, result: `level ${report.level}`, checks: measured.cells.checks, moved: report.movedNodes.length, resized: report.resized.length, ports: report.movedPorts.length,
-        edited: cause('edited'), obstructed: cause('obstructed'), crossingsBefore: report.crossings.before, crossings: metrics.crossings, bends: metrics.bends, ms, proposals: report.work.proposals,
-        reason: Object.entries(measured.problems).map(([check, list]) => `${check}: ${list[0]}`).join('; ') || '-',
-        ...(ordinary ? { crossingsFull: ordinary.value.metrics.crossings, bendsFull: ordinary.value.metrics.bends, msFull: ordinary.ms, lengthRatio: metrics.length / ordinary.value.metrics.length, areaRatio: metrics.area / ordinary.value.metrics.area } : {}) }];
-    } catch (error) {
-      const named = error instanceof Error && error.name === 'IncrementalLayoutError';
-      return [{ ...row, result: named ? 'none' : 'ERROR', ms: performance.now() - start, reason: named ? error.reasons.join('; ') : String(error?.stack ?? error), ...(ordinary ? { crossingsFull: ordinary.value.metrics.crossings, msFull: ordinary.ms } : {}) }];
-    }
+    // An exception that no step expects is one ERROR row: it hides no other edit of the sheet.
+    try { return measureEdit(api, file, doc, saved, ids, kind, full); }
+    catch (error) { return [{ file, edit: kind, target: '-', result: 'ERROR', reason: String(error?.stack ?? error) }]; }
   });
+}
+
+function measureEdit(api, file, doc, saved, ids, kind, full) {
+  const change = edited(doc, kind, file, ids);
+  if (change === undefined) return [];
+  // Through the text form, as a person would give it.
+  const next = api.parse(api.stringifyInput(change.doc)), row = { file, edit: kind, target: change.target, reason: '-' };
+  const ordinary = full ? clock(() => api.autoLayout(next).recommended) : undefined;
+  const compared = ordinary ? { crossingsFull: ordinary.value.metrics.crossings, msFull: ordinary.ms } : {};
+  const start = performance.now();
+  try {
+    const { value: search, ms } = clock(() => api.autoLayout(next, { previous: saved, incremental: true }));
+    const report = search.incremental, { metrics } = search.recommended, measured = measureLayout(api, next, search);
+    const cause = (name) => report.reroutedLinks.filter((link) => link.cause === name).length;
+    return [{ ...row, ...compared, result: `level ${report.level}`, checks: measured.cells.checks, moved: report.movedNodes.length, way: report.movedNodes.reduce((n, node) => Math.max(n, node.distance), 0),
+      resized: report.resized.length, ports: report.movedPorts.length, edited: cause('edited'), obstructed: cause('obstructed'), relaxed: cause('relaxed'),
+      gain: report.gain ? `${report.gain.crossings}+${report.gain.detours}` : '-', warned: report.warning ? 'yes' : '-',
+      crossingsBefore: report.crossings.before, crossings: metrics.crossings, bends: metrics.bends, ms, proposals: report.work.proposals,
+      reason: Object.entries(measured.problems).map(([check, list]) => `${check}: ${list[0]}`).join('; ') || '-',
+      ...(ordinary ? { bendsFull: ordinary.value.metrics.bends, lengthRatio: metrics.length / ordinary.value.metrics.length, areaRatio: metrics.area / ordinary.value.metrics.area } : {}) }];
+  } catch (error) {
+    if (!(error instanceof Error && error.name === 'IncrementalLayoutError')) throw error;
+    return [{ ...row, ...compared, result: 'none', ms: performance.now() - start, reason: error.reasons.join('; ') }];
+  }
 }
 
 const cell = (value) => (value === undefined ? '-' : typeof value === 'number' ? String(Math.round(value * 100) / 100) : oneLine(value, 400));
@@ -85,8 +94,8 @@ function summary(rows) {
   for (const kind of [...EDITS, 'all']) {
     const list = kind === 'all' ? rows : rows.filter((row) => row.edit === kind), done = list.filter((row) => row.result.startsWith('level')), compared = done.filter((row) => row.crossingsFull !== undefined);
     const of = (result) => share(list.filter((row) => row.result === result).length, list.length);
-    lines.push(`${kind}: ${list.length} edits, level 0 ${of('level 0')}, level 1 ${of('level 1')}, none ${of('none')}, ERROR ${of('ERROR')}, failed checks ${done.filter((row) => row.checks !== '-').length}`,
-      `  moved nodes ${sum(done, 'moved')}, resized ${sum(done, 'resized')}, moved ports ${sum(done, 'ports')}, old links rerouted ${sum(done, 'edited')} edited and ${sum(done, 'obstructed')} obstructed`,
+    lines.push(`${kind}: ${list.length} edits, level 0 ${of('level 0')}, level 1 ${of('level 1')}, level 2 ${of('level 2')}, none ${of('none')}, ERROR ${of('ERROR')}, failed checks ${done.filter((row) => row.checks !== '-').length}, clear gain ${done.filter((row) => row.gain !== '-').length}, warned ${done.filter((row) => row.warned !== '-').length}`,
+      `  moved nodes ${sum(done, 'moved')}, resized ${sum(done, 'resized')}, moved ports ${sum(done, 'ports')}, old links rerouted ${sum(done, 'edited')} edited, ${sum(done, 'obstructed')} obstructed and ${sum(done, 'relaxed')} relaxed`,
       `  crossings ${sum(compared, 'crossings')} against ${sum(compared, 'crossingsFull')} in full, bends ${sum(compared, 'bends')} against ${sum(compared, 'bendsFull')}, time ${(sum(list, 'ms') / 1000).toFixed(1)} s against ${(sum(list, 'msFull') / 1000).toFixed(1)} s`);
   }
   const reasons = new Map();

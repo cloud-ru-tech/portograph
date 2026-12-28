@@ -15,7 +15,10 @@ import {centerTitles} from './frames.js';
 export type { ExportOptions } from './render.js';
 export { autoSvgDiagnostics } from './svg-meta.js';
 export type { SvgDiagnostic } from './svg-meta.js';
-import {orderForSearch} from './order.js';
+import {linkContent, orderForSearch} from './order.js';
+import { linkIds } from '../link-id.js';
+import { parseTopology } from '../parse.js';
+import { stringifyInput } from '../serialize.js';
 import {bindDrawing} from './bind.js';
 import {isReplay, rememberReplay} from './replayed.js';
 import { adapt, borderOnly } from './adaptive.js';
@@ -23,7 +26,7 @@ import { detourWork } from './detour.js';
 import { Worker } from 'node:worker_threads';
 import type { InputDocument } from '../schema.js';
 import { makeNetwork, snapshotNetwork } from './network.js';
-import { evaluate, evaluateSnapshot, type DotSides } from './evaluate.js';
+import { evaluate, evaluateReplay, evaluateSnapshot, type DotSides } from './evaluate.js';
 import { assertPreviousGeometry } from './stability.js';
 import { digest } from './digest.js';
 import { shapeFault } from './drawing-structure.js';
@@ -37,7 +40,7 @@ import { placementOutcomes } from '../placement/report.js';
 import { searchFamily, withPull, type SearchJob, type SearchBatch } from './search.js';
 import { pullPairs } from './pull.js';
 import type { PlacementWork } from './relation-slots.js';
-import { fullReport, IncrementalLayoutError, layoutIncrement, unchanged, type IncrementalReport } from './incremental/index.js';
+import { fullReport, IncrementalLayoutError, layoutIncrement, unchanged, type Contents, type IncrementalReport } from './incremental/index.js';
 import { distinctDrawings, keepTitleSides, preferLandscape, rankCandidates, NoValidLayout, type Candidate, type LayoutSearch } from './ranking.js';
 import type { Drawing, Engine, Network } from './types.js';
 
@@ -269,17 +272,20 @@ function increment(doc:InputDocument,options:LayoutOptions):LayoutSearch|((full:
   if (source===undefined) throw new Error('An incremental layout needs the previous layout');
   const previous=previousDrawing(source), net=orderForSearch(makeNetwork(doc));
   if (net.relations) requirePossible(doc,undefined,net.relations);
+  const written=(d:Pick<InputDocument,'links'>)=>{ const ids=linkIds(d as InputDocument); return new Map(d.links.map((l,i)=>[ids[i]!,JSON.stringify(linkContent(l))])); };
+  const contents:Contents={now:written(doc),was:written(previousDocument(source))};
   try {
-    // Without an edit the answer is the file itself. An old file keeps the rules of its version, as in a replay.
-    if (sameTopology(JSON.parse(source).topology,doc)) {
-      const drawing=restoreAutoLayout(doc,source), {metrics}=evaluateSnapshot(snapshotNetwork(doc,drawing),drawing,'replayed');
-      return incrementalSearch(doc,net,{engine:'general',variant:-1,strategy:'incremental',drawing,metrics},unchanged(net,drawing));
+    // Without an edit the answer is the file itself, when it passes the check of a final layout and each link still has
+    // its id: the topology of a file does not count the order of parallel links, which gives them their derived ids.
+    if (sameTopology(JSON.parse(source).topology,doc) && [...contents.now].every(([id,text])=>contents.was.get(id)===text)) {
+      const drawing=restoreAutoLayout(doc,source), replayed=snapshotNetwork(doc,drawing), {errors,metrics}=evaluateReplay(replayed,drawing);
+      if (!errors.length) return incrementalSearch(doc,net,{engine:'general',variant:-1,strategy:'incremental',drawing,metrics},unchanged(replayed,drawing,contents));
     }
-    const {candidate,report}=layoutIncrement(net,previous);
+    const {candidate,report}=layoutIncrement(net,previous,contents);
     return incrementalSearch(doc,net,candidate,report);
   } catch (error) {
     if (!(error instanceof IncrementalLayoutError) || incremental===true || !incremental.allowFull) throw error;
-    return full=>({...full,incremental:fullReport(net,previous,full.recommended.drawing,error.reasons)});
+    return full=>({...full,incremental:fullReport(net,previous,full.recommended.drawing,error.reasons,contents)});
   }
 }
 
@@ -375,6 +381,14 @@ function previousDrawing(source: string): Drawing {
     throw new Error('Previous geometry is damaged or modified');
   assertPreviousGeometry(saved.drawing);
   return saved.drawing;
+}
+
+/** The topology of a previous layout, read again from its text form: the topology digest says that it is the one that
+ * the drawing shows. */
+function previousDocument(source: string): InputDocument {
+  const saved=JSON.parse(source), doc=saved.document && parseTopology(stringifyInput(saved.document));
+  if(!doc || !sameTopology(saved.topology,doc)) throw new Error('The topology of the previous layout is damaged or modified');
+  return doc;
 }
 
 /** Reuse the exact scene, never route or search while restoring. */

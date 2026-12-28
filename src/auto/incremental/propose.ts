@@ -10,6 +10,7 @@ import { alignLinkLabels } from '../link-labels.js';
 import { center } from '../place.js';
 import { expand, overlaps } from '../routing/labels.js';
 import type { Kept } from './keep.js';
+import type { Match } from './match.js';
 import type { LinkCause, PortCause } from './report.js';
 import { inLine, seatOptions, segment, type Aim } from './seats.js';
 import { apply, GAPS, holds, hull, membersOf, motion, outline, pinsOf, rooms, type Stage } from './stage.js';
@@ -25,17 +26,17 @@ const SEATS = 4;
  * free port. A missing entry is 0, the best by the estimate. */
 export type Choice = ReadonlyMap<string, number>;
 /** What stands and what is open before the first choice. */
-export interface Task { net: Network; old: Drawing; kept: Kept; units: readonly Unit[]; released: ReadonlySet<string>; unit: number; outward: boolean }
-export function taskOf(net: Network, old: Drawing, kept: Kept, released: ReadonlySet<string>, unit: number, outward: boolean): Task {
+export interface Task { net: Network; old: Drawing; match: Match; kept: Kept; units: readonly Unit[]; released: ReadonlySet<string>; unit: number; outward: boolean }
+export function taskOf(net: Network, old: Drawing, match: Match, kept: Kept, released: ReadonlySet<string>, unit: number, outward: boolean): Task {
   const roots = net.items.filter(b => !kept.stage.bodies.has(b.id) && (b.parent === undefined || kept.stage.bodies.has(b.parent)));
-  return { net, old, kept, units: roots.map(root => unitOf(net, root)), released, unit, outward };
+  return { net, old, match, kept, units: roots.map(root => unitOf(net, root)), released, unit, outward };
 }
 /** `moved`: the old nodes with another centre, and the sum of their ways in px. */
 export interface Drawn { drawing: Drawing; metrics: Metrics; moved: { nodes: number; way: number }; obstructed: number; detours: number; astray: number; untidy: number;
   links: Map<string, LinkCause>; ports: Map<string, PortCause> }
 
 /** One complete drawing for a choice, or the reasons why there is none. */
-export function propose({ net, old, kept, units, released, unit, outward }: Task, choice: Choice, counts: Map<string, number>, wireWork: WireWork): Drawn | { errors: string[] } {
+export function propose({ net, old, match, kept, units, released, unit, outward }: Task, choice: Choice, counts: Map<string, number>, wireWork: WireWork): Drawn | { errors: string[] } {
   let stage = kept.stage;
   const moves = kept.stage.give !== undefined, ports = new Map(kept.ports);
   const picked = <T>(key: string, list: readonly T[]) => { counts.set(key, list.length); return list[Math.min(choice.get(key) ?? 0, list.length - 1)]; };
@@ -89,7 +90,7 @@ export function propose({ net, old, kept, units, released, unit, outward }: Task
   }
   const missed = violation(stage);
   if (missed) return { errors: [missed] };
-  return connect(net, old, kept, units, centreTitles(old, stage), unit, wireWork, ports);
+  return connect(net, old, match, kept, units, centreTitles(old, stage), unit, wireWork, ports);
 }
 
 /** The title of a frame that grew goes back to the middle when it stood there before and nothing is in the way. */
@@ -138,11 +139,11 @@ function obstructed(w: Wire, stage: Stage, boxes: ReturnType<typeof newBoxes>, e
 }
 
 /** Draw the wires that have no route, finish the texts and the canvas, and check the whole drawing. */
-function connect(net: Network, old: Drawing, kept: Kept, units: readonly Unit[], stage: Stage, unit: number, work: WireWork,
+function connect(net: Network, old: Drawing, match: Match, kept: Kept, units: readonly Unit[], stage: Stage, unit: number, work: WireWork,
   ports: Map<string, PortCause>): Drawn | { errors: string[] } {
   const scene = { items: net.items.map(b => stage.bodies.get(b.id)!), pins: net.pins.map(p => stage.pins.get(p.id)!) };
   const ends = frameEnds(net.items), boxes = newBoxes(old, stage), links = new Map(kept.links), wires = new Map<string, Wire>();
-  const former = new Map(old.links.map(w => [w.id, w])), stood = new Map(old.items.map(b => [b.id, b]));
+  const stood = new Map(old.items.map(b => [b.id, b]));
   const draw = (): Drawing => compose(net, scene, net.links.flatMap(l => wires.get(l.id) ?? []));
   let count = 0;
   const carried: Wire[] = [];
@@ -171,7 +172,7 @@ function connect(net: Network, old: Drawing, kept: Kept, units: readonly Unit[],
   // Short links first: a long one has more ways round. Equal lengths go by the order of the network, which is by content.
   const missing = net.links.filter(l => !wires.has(l.id)).map((l, i) => ({ l, i })).sort((a, b) => reach(a.l) - reach(b.l) || a.i - b.i).map(({ l }) => l);
   const seedsOf = (l: Network['links'][number]) => {
-    const w = former.get(l.id), a = place.get(l.from)!, b = place.get(l.to)!;
+    const w = match.links.get(l.id) ?? match.former.get(l.id), a = place.get(l.from)!, b = place.get(l.to)!;
     if (!w) return [];
     const inner = w.points.slice(1, -1), near = Math.hypot(w.points[0]!.x - a.x, w.points[0]!.y - a.y) <= Math.hypot(w.points.at(-1)!.x - a.x, w.points.at(-1)!.y - a.y);
     return [[a, ...(near ? inner : inner.reverse()), b]];

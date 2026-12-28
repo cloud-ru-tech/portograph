@@ -3,7 +3,7 @@ import { enters } from '../box.js';
 import { separation } from '../frames.js';
 import { center, seatedName, sizeOnFace } from '../place.js';
 import { expand, overlaps } from '../routing/labels.js';
-import { apply, bottom, GAPS, holds, hull, membersOf, outline, pinsOf, right, rooms, stretch, type Change, type Stage } from './stage.js';
+import { apply, bottom, GAPS, holds, hull, membersOf, nameClear, nameShortage, outline, pinsOf, right, rooms, stretch, type Change, type Stage } from './stage.js';
 import type { Body, Face, Pin, Point, Rect, Terminal } from '../types.js';
 
 /** Where a port stands that has no place yet: a spare port with its first link, a new port, or an unnamed end of a new
@@ -144,14 +144,13 @@ export function inLine(stage: Stage, body: Body, seat: Terminal, { at, inward }:
 function nameRoom(stage: Stage, body: Body, seat: Terminal): (Change & { seat: Terminal }) | undefined {
   if (body.kind !== 'node' || !body.title.text || !overlaps(expand(body.titleBox, 2), seat)) return { bodies: [], pins: [], seat };
   const pins = [...pinsOf(stage, body.id).filter(p => p.id !== seat.id), seat];
-  const deep = (side: Face) => pins.reduce((n, p) => p.side === side ? Math.max(n, Math.ceil((row(side) ? p.h : p.w) / 2)) : n, 0);
-  const wide = Math.max(0, Math.ceil((deep('W') + deep('E') + body.title.w + 6 - body.w) / 2)), high = Math.max(0, Math.ceil((deep('N') + deep('S') + body.title.h + 4 - body.h) / 2));
+  const { wide, high } = nameShortage(body, pins);
   const out = normal[seat.side], moved = { ...seat, x: seat.x + out.x * wide, y: seat.y + out.y * high };
   const change = widen(stage, body, { W: wide, E: wide, N: high, S: high }, moved);
   if (!change) return;
   const next = apply(stage, change), host = next.bodies.get(body.id)!, all = [...pinsOf(next, body.id).filter(p => p.id !== seat.id), moved];
   const titleBox = seatedName(host, all);
-  if (all.some(p => overlaps(p, titleBox)) || !holds(host, titleBox)) return;
+  if (!nameClear(host, titleBox, all)) return;
   return { bodies: [...change.bodies.filter(b => b.id !== body.id), { ...host, titleBox }], pins: change.pins, seat: moved };
 }
 
