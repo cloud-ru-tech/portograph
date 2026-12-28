@@ -236,8 +236,9 @@ function sameValues<T>(a: readonly T[], b: readonly T[]) {
  *
  * The ends are visited once in the order of `net.links` (content order, R3), `from`
  * before `to`; each accepted copy is the incumbent of the next trial. The decision is
- * stored on the wire (`Wire.outerEnds`), and replay and exports read it (R1). */
-export function correctEndExits(net: Network, base: Candidate): { candidate: Candidate; work: EndExitWork } {
+ * stored on the wire (`Wire.outerEnds`), and replay and exports read it (R1).
+ * With `only`, the other links keep their ends: an incremental layout passes the links that it drew. */
+export function correctEndExits(net: Network, base: Candidate, only?: ReadonlySet<string>): { candidate: Candidate; work: EndExitWork } {
   const work: EndExitWork = { wrongEdge: 0, shared: 0, trials: 0, corrected: 0, carried: 0, refused: {} };
   const pins = new Map(base.drawing.pins.map(p => [p.id, p])), sides = frameEnds(base.drawing.items);
   let drawing: Drawing = base.drawing, metrics = base.metrics;
@@ -248,6 +249,7 @@ export function correctEndExits(net: Network, base: Candidate): { candidate: Can
   // A trial replaces one wire in place, so the positions stay.
   const at = new Map(base.drawing.links.map((w, i) => [w.id, i]));
   for (const link of net.links) {
+    if (only && !only.has(link.id)) continue;
     for (const end of [0, 1] as const) {
       const index = at.get(link.id);
       const wire = index === undefined ? undefined : drawing.links[index];

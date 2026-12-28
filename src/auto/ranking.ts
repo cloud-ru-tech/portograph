@@ -21,7 +21,7 @@ export interface Proposal {
   regionalFabric?: true;
   /** Paired placement, including a wider channel on the same start. */
   paired?: true;
-  strategy?: 'boundary' | 'fan' | 'branches' | 'dense' | 'landscape' | 'shared-hubs' | 'surviving-routes' | 'relations';
+  strategy?: 'boundary' | 'fan' | 'branches' | 'dense' | 'landscape' | 'shared-hubs' | 'surviving-routes' | 'relations' | 'incremental';
   shortened?: boolean;
   localMoves?: LocalMove[];
   router?: Draft['router'];
@@ -58,6 +58,8 @@ export interface LayoutSearch {
   refused: Refusal[];
   /** What the recommended drawing shows of each placement relation. Only on a sheet with relations. */
   placement?: PlacementOutcome[];
+  /** What an incremental layout kept and changed. Only with the option `incremental`. */
+  incremental?: import('./incremental/report.js').IncrementalReport;
   work?: SearchWork;
 }
 

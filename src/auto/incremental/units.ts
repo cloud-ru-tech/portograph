@@ -1,0 +1,177 @@
+import { placementErrors, isViolation } from '../../placement/measure.js';
+import { enters } from '../box.js';
+import { placeGrid } from '../grid.js';
+import { center, placeScene } from '../place.js';
+import { expand, overlaps } from '../routing/labels.js';
+import { crosses, segment } from './seats.js';
+import { apply, bottom, GAPS, hold, hull, meets, membersOf, outline, right, type Change, type Stage } from './stage.js';
+import type { Body, Cable, Item, Network, Pin, Placement, Point, Rect, Terminal } from '../types.js';
+
+/** A new item with everything in it. All its boxes are new, so it gets its place as one block. */
+export interface Unit { root: Item; items: Item[]; pins: Pin[] }
+/** Where the far end of a link of the unit stands, and whether that place is final. */
+export interface Far { link: Cable; own: string; at: Point }
+
+export function unitOf(net: Network, root: Item): Unit {
+  const ids = new Set([root.id]);
+  // Parents come before their members only by chance: repeat until no item is added.
+  for (let size = 0; size !== ids.size;) { size = ids.size; for (const b of net.items) if (b.parent !== undefined && ids.has(b.parent)) ids.add(b.id); }
+  return { root, items: net.items.filter(b => ids.has(b.id)), pins: net.pins.filter(p => ids.has(p.owner)) };
+}
+
+const STAND_IN = ':far:';
+/** Seat the ports of a unit for the places of the far ends, with its middle at `at`. The rules of the ordinary placer
+ * (`placeScene`) decide the size and the seats. Each far end takes part as a small box at its place. */
+export function seatUnit(net: Network, unit: Unit, far: readonly Far[], at: Point, variant: number, outward: boolean): Change {
+  const ids = new Set(unit.items.map(b => b.id)), own = new Map(unit.pins.map(p => [p.id, p]));
+  const inside = net.links.filter(l => own.has(l.from) && own.has(l.to)), linked = new Set([...inside.flatMap(l => [l.from, l.to]), ...far.map(f => f.own)]);
+  const items: Item[] = unit.items.map(b => { const { parent, ...rest } = b; return parent !== undefined && ids.has(parent) ? { ...b } : rest; });
+  // A port whose far end has no place yet stands as an idle one and gets its seat later.
+  const pins: Pin[] = unit.pins.map(p => ({ ...p, active: linked.has(p.id) }));
+  const links: Cable[] = [...inside], points = new Map<string, Point>();
+  for (const [i, f] of far.entries()) {
+    const id = STAND_IN + i;
+    points.set(id, f.at);
+    items.push({ id, kind: 'node', parent: STAND_IN, title: { text: '', font: 12, weight: 400, lineHeight: 1, w: 0, h: 1 }, margin: 0, w: 1, h: 1 });
+    pins.push({ id, owner: id, kind: 'anonymous', active: true, w: 1, h: 1 });
+    links.push(f.link.from === f.own ? { ...f.link, from: f.own, to: id } : { ...f.link, from: id, to: f.own });
+  }
+  const pack = (mini: Network): Placement => {
+    const placed: Placement = {}, members = mini.items.filter(b => ids.has(b.id));
+    if (members.length === 1) { const { id, w, h } = members[0]!; placed[id] = { x: 0, y: 0, w, h }; }
+    else Object.assign(placed, placeGrid({ ...mini, items: members, pins: mini.pins.filter(p => own.has(p.id)), links: inside, peers: [], pull: [] }, 0));
+    const { x, y, w, h } = placed[unit.root.id]!;
+    for (const b of members) { const r = placed[b.id]!; r.x += at.x - x - w / 2; r.y += at.y - y - h / 2; }
+    for (const b of mini.items) if (points.has(b.id)) { const p = points.get(b.id)!; placed[b.id] = { x: p.x - b.w / 2, y: p.y - b.h / 2, w: b.w, h: b.h }; }
+    return placed;
+  };
+  const scene = placeScene({ items, pins, links, peers: [], flow: net.flow }, pack, variant, outward);
+  const parents = new Map(unit.items.map(b => [b.id, b])), bodies: Body[] = [], terminals: Terminal[] = [];
+  for (const b of scene.items) {
+    const item = parents.get(b.id);
+    if (item) bodies.push({ ...item, x: b.x, y: b.y, w: b.w, h: b.h, titleBox: b.titleBox });
+  }
+  for (const p of scene.pins) if (own.has(p.id)) terminals.push({ ...p, active: own.get(p.id)!.active });
+  return { bodies, pins: straighten(bodies, terminals, far, net) };
+}
+
+/** Slide each port that faces its one far end until the link is level or vertical, where its face has room. */
+function straighten(bodies: readonly Body[], pins: Terminal[], far: readonly Far[], net: Network): Terminal[] {
+  const uses = new Map<string, number>();
+  for (const l of net.links) for (const id of [l.from, l.to]) uses.set(id, (uses.get(id) ?? 0) + 1);
+  for (const f of far) {
+    const i = pins.findIndex(p => p.id === f.own), p = pins[i]!, body = bodies.find(b => b.id === p.owner)!;
+    if (uses.get(p.id) !== 1 || body.mesh) continue;
+    const flat = p.side === 'N' || p.side === 'S', axis = flat ? 'x' : 'y', size = flat ? 'w' : 'h';
+    const next = { ...p, [axis]: f.at[axis] - p[size] / 2 };
+    if (next[axis] < body[axis] + 4 || next[axis] + next[size] > body[axis] + body[size] - 4) continue;
+    // The port keeps its place in the order of its face.
+    const low = Math.min(p[axis], next[axis]) - 4, high = Math.max(p[axis], next[axis]) + p[size] + 4;
+    if (overlaps(next, body.titleBox) || pins.some(q => q.owner === p.owner && q.id !== p.id &&
+      (q.side === p.side ? q[axis] < high && q[axis] + q[size] > low : overlaps(expand(q, 4), next)))) continue;
+    pins[i] = next;
+  }
+  return pins;
+}
+
+export interface Spot extends Change { at: Point }
+
+/** The best places for a unit in its parent, for the whole-drawing comparison, and why other places were refused.
+ *
+ * The candidates stand in line with the far ends and with the members of the frame, or beside them at a fixed gap. A
+ * place never moves an object: it is free, or the frame grows into free space (`hold`). The estimate only orders the
+ * candidates; the caller draws each one in full and compares the drawings. */
+export function spotsFor(stage: Stage, unit: Unit, far: readonly Far[], unitSize: number, limit: number, outward: boolean): { spots: Spot[]; refused: string[] } {
+  const { net } = stage, parent = unit.root.parent, frame = parent === undefined ? undefined : stage.bodies.get(parent);
+  const siblings = membersOf(stage, parent), refused = new Map<string, number>();
+  const start = far.length ? { x: far.reduce((n, f) => n + f.at.x, 0) / far.length, y: far.reduce((n, f) => n + f.at.y, 0) / far.length }
+    : frame ? center(frame) : siblings.length ? center(hull(siblings)) : { x: 0, y: 0 };
+  // The size of the unit for far ends above, below, left and right of it.
+  const reach = 4 * unitSize, sizes = [[0, reach], [0, -reach], [reach, 0], [-reach, 0]].map(([x, y]) => {
+    const seated = seatUnit(net, unit, far, { x: start.x + x!, y: start.y + y! }, 0, outward);
+    const root = seated.bodies.find(b => b.id === unit.root.id)!, box = hull([...seated.bodies, ...seated.pins]);
+    return { w: root.w, h: root.h, left: root.x - box.x, right: right(box) - right(root), top: root.y - box.y, bottom: bottom(box) - bottom(root) };
+  });
+  const sizeAt = (p: Point) => { const dx = p.x - start.x, dy = p.y - start.y; return sizes[Math.abs(dy) >= Math.abs(dx) ? (dy >= 0 ? 0 : 1) : dx >= 0 ? 2 : 3]!; };
+  const most = { w: Math.max(...sizes.map(s => s.w + s.left + s.right)), h: Math.max(...sizes.map(s => s.h + s.top + s.bottom)) };
+  const mates = (net.relations?.statements ?? []).filter(s => s.ids.includes(unit.root.id)).flatMap(s => s.ids.flatMap(id => stage.bodies.get(id) ?? []));
+  const around = siblings.map(b => ({ b, box: outline(stage, b) }));
+  const everything = hull([...stage.bodies.values()]), area = (r: Rect) => r.w * r.h;
+  const found: { at: Point; box: Rect; change: Change; score: number }[] = [], tried = new Set<string>();
+  GAPS.forEach((gap, level) => {
+    const xs = new Set<number>([start.x]), ys = new Set<number>([start.y]);
+    for (const f of far) { xs.add(f.at.x); ys.add(f.at.y); }
+    for (const b of mates) ys.add(center(b).y);
+    if (frame) { xs.add(center(frame).x); ys.add(center(frame).y); }
+    for (const { b, box } of around) {
+      xs.add(center(b).x); ys.add(center(b).y);
+      for (const s of sizes) {
+        xs.add(box.x - gap - s.right - s.w / 2); xs.add(right(box) + gap + s.left + s.w / 2);
+        ys.add(box.y - gap - s.bottom - s.h / 2); ys.add(bottom(box) + gap + s.top + s.h / 2);
+      }
+    }
+    // A large frame gives many lines: keep the ones nearest to the far ends. Equal distances go by the coordinate.
+    const near = (values: Set<number>, to: number) => [...values].sort((a, b) => Math.abs(a - to) - Math.abs(b - to) || a - b).slice(0, 70);
+    for (const x of near(xs, start.x)) for (const y of near(ys, start.y)) {
+      const key = x + ',' + y;
+      if (tried.has(key)) continue;
+      const s = sizeAt({ x, y }), body = { x: x - s.w / 2, y: y - s.h / 2, w: s.w, h: s.h };
+      const box = { x: body.x - s.left, y: body.y - s.top, w: s.w + s.left + s.right, h: s.h + s.top + s.bottom };
+      const wall = meets(stage, parent, box, gap);
+      if (wall) { refused.set(wall, (refused.get(wall) ?? 0) + 1); continue; }
+      const change = hold(stage, parent, box, gap);
+      if (typeof change === 'string') { refused.set(change, (refused.get(change) ?? 0) + 1); continue; }
+      tried.add(key);
+      const grown = hull([everything, box, ...change.bodies]);
+      let score = 0.5 * level + 3 * Math.log(area(grown) / area(everything));
+      for (const next of change.bodies) {
+        const was = stage.bodies.get(next.id)!;
+        score += 0.5 * Math.log(area(next) / area(was));
+        for (const w of stage.wires) if (!touches(w.points, was) && touches(w.points, next)) score += 0.5;
+      }
+      if (!siblings.some(b => Math.abs(center(b).x - x) < 0.5 || Math.abs(center(b).y - y) < 0.5)) score += 0.6;
+      for (const w of stage.wires) if (touches(w.points, expand(box, 3)) || (w.labelBox && overlaps(w.labelBox, box))) score += 6;
+      for (const f of far) {
+        const to = f.at, way = segment({ x, y }, to);
+        score += Math.hypot(to.x - x, to.y - y) / unitSize;
+        for (const b of stage.bodies.values()) if (b.kind !== 'group' && enters(way, b) && !overlaps(expand(b, 2), { ...to, w: 0, h: 0 })) score += 1.5;
+        for (const w of stage.wires) if (w.points.some((q, i) => i > 0 && crosses({ x, y }, to, w.points[i - 1]!, q))) score += 0.7;
+        if (net.flow) {
+          const forward = f.link.from === f.own ? 1 : -1, d = { TB: to.y - y, BT: y - to.y, LR: to.x - x, RL: x - to.x }[net.flow] * forward;
+          if (d <= 0) score += 2;
+        }
+      }
+      found.push({ at: { x, y }, box, change, score });
+    }
+  });
+  found.sort((a, b) => a.score - b.score || a.at.x - b.at.x || a.at.y - b.at.y);
+  const spots: Spot[] = [], taken: Point[] = [];
+  for (const { at, change } of found) {
+    if (spots.length === limit) break;
+    if (taken.some(p => Math.abs(p.x - at.x) < most.w / 2 && Math.abs(p.y - at.y) < most.h / 2)) continue;
+    const broken = relationFault(stage, unit, change, at, sizeAt(at));
+    if (broken) { refused.set(broken, (refused.get(broken) ?? 0) + 1); continue; }
+    taken.push(at);
+    spots.push({ at, ...change });
+  }
+  return { spots, refused: [...refused].sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1)).map(([text]) => text) };
+}
+
+const touches = (points: readonly Point[], r: Rect) => points.some((q, i) => i > 0 && enters(segment(points[i - 1]!, q), r));
+
+/** The first required relation that the unit would break at `at`. Only relations between items with a place count now. */
+function relationFault(stage: Stage, unit: Unit, change: Change, at: Point, size: { w: number; h: number; top: number; bottom: number }): string | undefined {
+  const { net } = stage;
+  if (!net.relations) return;
+  const next = apply(stage, change), { root } = unit;
+  const body: Body = { ...root, x: at.x - size.w / 2, y: at.y - size.h / 2, w: size.w, h: size.h, titleBox: { ...at, w: 1, h: 1 } };
+  const height = { y: body.y - size.top, h: size.h + size.top + size.bottom };
+  const own = net.pins.filter(p => p.owner === root.id).map((p): Terminal => ({ ...p, side: 'N', x: at.x, w: 1, ...height }));
+  return violation(apply(next, { bodies: [body], pins: own }));
+}
+
+/** The first missed requirement between the items that have a place. A statement on an item without one is not judged. */
+export function violation(stage: Stage): string | undefined {
+  const { net, bodies, pins } = stage;
+  return net.relations && placementErrors(net.relations, { items: [...bodies.values()], pins: [...pins.values()] }).find(isViolation);
+}

@@ -37,8 +37,9 @@ import { placementOutcomes } from '../placement/report.js';
 import { searchFamily, withPull, type SearchJob, type SearchBatch } from './search.js';
 import { pullPairs } from './pull.js';
 import type { PlacementWork } from './relation-slots.js';
+import { fullReport, IncrementalLayoutError, layoutIncrement, unchanged, type IncrementalReport } from './incremental/index.js';
 import { distinctDrawings, keepTitleSides, preferLandscape, rankCandidates, NoValidLayout, type Candidate, type LayoutSearch } from './ranking.js';
-import type { Drawing, Engine } from './types.js';
+import type { Drawing, Engine, Network } from './types.js';
 
 export { parseTopology } from '../parse.js';
 export { makeNetwork, evaluate };
@@ -51,6 +52,7 @@ export type { Drawing, Engine, Network, Wire, Terminal } from './types.js';
 export type { Metrics } from './evaluate.js';
 
 export { rankCandidates, NoValidLayout } from './ranking.js';
+export { IncrementalLayoutError, type IncrementalReport } from './incremental/index.js';
 export type { PlacementConflict, PlacementOutcome } from '../placement/report.js';
 export type { LayoutSearch, Candidate, Proposal, Revision, Refusal, SearchWork } from './ranking.js';
 
@@ -60,6 +62,10 @@ export interface LayoutOptions {
   /** Use smaller, shared proposal and refinement budgets. Retry full
    * search if none of the short-listed proposals passes validation. */
   fast?:boolean;
+  /** Draw the edited topology on `previous`, which it needs: the objects that the edit does not touch keep their
+   * places and routes. When no valid drawing keeps them, the layout ends with an `IncrementalLayoutError`. With
+   * `allowFull` it then makes an ordinary layout, and the report gives the reasons. */
+  incremental?:true|{allowFull?:boolean};
 }
 
 function prepare(doc:InputDocument, options:LayoutOptions) {
@@ -255,7 +261,37 @@ function previousPassage(request:ReturnType<typeof prepare>,options:LayoutOption
   };
 }
 
+/** The incremental layout of `options`, or for `allowFull` the way to finish the ordinary one: it gets the report with the
+ * reasons. Undefined without the option. */
+function increment(doc:InputDocument,options:LayoutOptions):LayoutSearch|((full:LayoutSearch)=>LayoutSearch)|undefined {
+  const {incremental,previous:source}=options;
+  if (!incremental) return;
+  if (source===undefined) throw new Error('An incremental layout needs the previous layout');
+  const previous=previousDrawing(source), net=orderForSearch(makeNetwork(doc));
+  if (net.relations) requirePossible(doc,undefined,net.relations);
+  try {
+    // Without an edit the answer is the file itself. An old file keeps the rules of its version, as in a replay.
+    if (sameTopology(JSON.parse(source).topology,doc)) {
+      const drawing=restoreAutoLayout(doc,source), {metrics}=evaluateSnapshot(snapshotNetwork(doc,drawing),drawing,'replayed');
+      return incrementalSearch(doc,net,{engine:'general',variant:-1,strategy:'incremental',drawing,metrics},unchanged(net,drawing));
+    }
+    const {candidate,report}=layoutIncrement(net,previous);
+    return incrementalSearch(doc,net,candidate,report);
+  } catch (error) {
+    if (!(error instanceof IncrementalLayoutError) || incremental===true || !incremental.allowFull) throw error;
+    return full=>({...full,incremental:fullReport(net,previous,full.recommended.drawing,error.reasons)});
+  }
+}
+
+function incrementalSearch(doc:InputDocument,net:Network,recommended:Candidate,incremental:IncrementalReport):LayoutSearch {
+  bindDrawing(recommended.drawing,doc);
+  return {recommended,alternatives:[],refused:[],...(net.relations ? {placement:placementOutcomes(net.relations,recommended.drawing)} : {}),incremental};
+}
+
 export function autoLayout(doc:InputDocument, options:LayoutOptions={}):LayoutSearch {
+  const step=increment(doc,options);
+  if (typeof step==='function') return step(autoLayout(doc,{...options,incremental:undefined}));
+  if (step) return step;
   const request=prepare(doc,options);
   const batches=request.jobs.map(searchFamily);
   const retry=retryJobs(request.jobs,batches).map(searchFamily);
@@ -271,6 +307,9 @@ export function autoLayout(doc:InputDocument, options:LayoutOptions={}):LayoutSe
 /** Run independent families in local Node workers. Avoid nested workers
  * in callers that already parallelize a batch of whole sheets. */
 export async function autoLayoutParallel(doc:InputDocument,options:LayoutOptions={}):Promise<LayoutSearch> {
+  const step=increment(doc,options);
+  if (typeof step==='function') return step(await autoLayoutParallel(doc,{...options,incremental:undefined}));
+  if (step) return step;
   const request=prepare(doc,options);
   const batches=await runWorkers(request.jobs);
   const retry=await runWorkers(retryJobs(request.jobs,batches));

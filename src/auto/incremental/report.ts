@@ -1,0 +1,94 @@
+import { encounters } from '../crossing.js';
+import { center } from '../place.js';
+import type { Match, Unreliable } from './match.js';
+import type { Drawing, Face, Network, Point, Size } from '../types.js';
+
+/** What an incremental layout did to the previous drawing. The moves, sizes and wires come from a comparison of the two
+ * drawings, not from the steps that made them (CODING_STANDARDS R5); only the causes come from the steps. */
+
+/** `new`: a link that was not there. `edited`: its ends, its direction, its label or one of its end objects changed.
+ * `obstructed`: a new or changed object stands on the old route. */
+export type LinkCause = 'new' | 'edited' | 'obstructed';
+/** `spare`: the first link of an idle port. `edited`: the label, the links or the owner of the port changed. `grown`: an
+ * idle port on a side of a box that grew. */
+export type PortCause = 'spare' | 'edited' | 'grown';
+export interface ObjectChange { nodes: string[]; groups: string[]; ports: string[]; links: string[] }
+export interface PortPlace extends Point { side: Face }
+
+export interface IncrementalReport {
+  /** 0: no geometric edit. 1: the other objects stay. `full`: an ordinary layout, because `allowFull` permits it. */
+  level: 0 | 1 | 'full';
+  added: ObjectChange;
+  removed: ObjectChange;
+  /** Nodes that were in both drawings and have another centre. The distance is in px. */
+  movedNodes: { id: string; from: Point; to: Point; distance: number }[];
+  /** Nodes and groups in both drawings with another size, or a group with another place. */
+  resized: { id: string; kind: 'node' | 'group' | 'mesh'; from: Size; to: Size }[];
+  /** Ports in both drawings with another side or place. */
+  movedPorts: { id: string; from: PortPlace; to: PortPlace; cause: PortCause }[];
+  /** Every link with a new route, the links that were not there too. */
+  reroutedLinks: { id: string; cause: LinkCause }[];
+  /** Repeated or derived names that are in both inputs and prove no identity. Their old geometry was not reused. */
+  unreliable: Unreliable[];
+  crossings: { before: number; after: number };
+  /** Why no drawing kept the other objects in place. Only with the level `full`. */
+  fallback?: string[];
+  /** The complete drawings that were compared, and those that failed a check. */
+  work: { proposals: number; refused: number; wires: number; scans: number };
+}
+
+/** No drawing of the edited topology keeps the other objects in place. Each reason names an object or a failed check. */
+export class IncrementalLayoutError extends Error {
+  readonly code = 'INCREMENTAL_FAILED';
+  constructor(readonly reasons: string[]) {
+    super('No valid drawing keeps the other objects in place. ' + reasons.join('; ') + '. Permit a full layout to place all objects again.');
+    this.name = 'IncrementalLayoutError';
+  }
+}
+
+/** Less than this, in px, is no move: the roundoff of a centre that is computed from a grown box. */
+const STILL = 1e-6;
+const near = (a: Point, b: Point) => Math.abs(a.x - b.x) <= STILL && Math.abs(a.y - b.y) <= STILL;
+
+export function countCrossings(d: Pick<Drawing, 'links'>): number {
+  let count = 0;
+  for (const [i, w] of d.links.entries()) for (const other of d.links.slice(0, i)) encounters(other.points, w.points, () => { count++; });
+  return count;
+}
+
+export interface Causes { links: ReadonlyMap<string, LinkCause>; ports: ReadonlyMap<string, PortCause> }
+
+export function describe(net: Network, old: Drawing, next: Drawing, match: Match, causes: Causes, level: IncrementalReport['level'],
+  work: IncrementalReport['work'], fallback?: string[]): IncrementalReport {
+  const byId = <T extends { id: string }>(list: readonly T[]) => [...list].sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+  const keptBodies = new Set([...match.bodies.values()].map(b => b.id)), keptPins = new Set([...match.pins.values()].map(p => p.id));
+  const keptLinks = new Set([...match.links.values(), ...match.former.values()].map(w => w.id));
+  const named = (list: readonly { id: string; kind: string }[]) => (kind: string, kept: { has(id: string): boolean }) => list.filter(b => b.kind === kind && !kept.has(b.id)).map(b => b.id).sort();
+  const objects = (d: Pick<Drawing, 'items' | 'pins' | 'links'> | Network, bodies: { has(id: string): boolean }, pins: { has(id: string): boolean }, links: { has(id: string): boolean }): ObjectChange => ({
+    nodes: named(d.items)('node', bodies), groups: named(d.items)('group', bodies), ports: named(d.pins)('named', pins),
+    links: (d.links as { id: string }[]).filter(w => !links.has(w.id)).map(w => w.id).sort(),
+  });
+  const movedNodes: IncrementalReport['movedNodes'] = [], resized: IncrementalReport['resized'] = [], movedPorts: IncrementalReport['movedPorts'] = [];
+  for (const b of byId(next.items)) {
+    const was = match.bodies.get(b.id);
+    if (!was) continue;
+    const from = center(was), to = center(b);
+    if (b.kind === 'node' && !near(from, to)) movedNodes.push({ id: b.id, from, to, distance: Math.hypot(to.x - from.x, to.y - from.y) });
+    if (was.w !== b.w || was.h !== b.h || (b.kind !== 'node' && !near(was, b))) resized.push({ id: b.id, kind: b.kind, from: { w: was.w, h: was.h }, to: { w: b.w, h: b.h } });
+  }
+  for (const p of byId(next.pins)) {
+    const was = match.pins.get(p.id);
+    if (!was || p.kind !== 'named') continue;
+    const from = { side: was.side, ...center(was) }, to = { side: p.side, ...center(p) };
+    if (from.side !== to.side || !near(from, to)) movedPorts.push({ id: p.id, from, to, cause: causes.ports.get(p.id) ?? 'edited' });
+  }
+  const reroutedLinks = byId(next.links).flatMap(w => {
+    const was = match.links.get(w.id), same = was && was.points.length === w.points.length && was.points.every((p, i) => near(p, w.points[i]!));
+    return same ? [] : [{ id: w.id, cause: causes.links.get(w.id) ?? (was || match.former.has(w.id) ? 'edited' as const : 'new' as const) }];
+  });
+  return {
+    level, added: objects(net, match.bodies, match.pins, new Set([...match.links.keys(), ...match.former.keys()])), removed: objects(old, keptBodies, keptPins, keptLinks),
+    movedNodes, resized, movedPorts, reroutedLinks, unreliable: match.unreliable,
+    crossings: { before: countCrossings(old), after: countCrossings(next) }, ...(fallback ? { fallback } : {}), work,
+  };
+}
