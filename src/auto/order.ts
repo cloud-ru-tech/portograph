@@ -6,6 +6,11 @@ function compare(a: string, b: string) {
   return a < b ? -1 : a > b ? 1 : 0;
 }
 
+/** What an author wrote on a link beside its ends and its id. Links between the same ends that differ in nothing here
+ * are interchangeable. */
+export const linkContent = (link: InputDocument['links'][number]) =>
+  [link.class, link.label, Object.entries(link.meta ?? {}).sort(([a],[b]) => compare(a,b))] as const;
+
 /** Resolve ports and assign public parallel-link IDs in source order first.
  * Only interchangeable cables may tie here. A rank names their anonymous
  * terminals and seeds the search without exposing input order to the solver. */
@@ -13,7 +18,7 @@ export function linkRanks(doc: InputDocument) {
   const links = doc.links.map((link, index) => ({
     index,
     key: JSON.stringify([endpointText(link.from), endpointText(link.to),
-      link.id, link.class, link.label, Object.entries(link.meta ?? {}).sort(([a],[b]) => compare(a,b))]),
+      link.id, ...linkContent(link)]),
   }));
   const ranks: number[] = [];
   links.sort((a,b) => compare(a.key,b.key) || a.index - b.index)

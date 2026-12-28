@@ -144,9 +144,10 @@ export function sizeUnit(net: Network) {
 /** Separate hard-to-follow crossings first. The same cable retains its
  * colour throughout, including in an editable export and in saved layouts. */
 type Neighbors = Map<string, Map<string, number>>;
-function assignTraces(drawing: Drawing, adjacency: Neighbors) {
+function assignTraces(drawing: Drawing, adjacency: Neighbors, only?: ReadonlySet<string>) {
   const byId=new Map(drawing.links.map(l=>[l.id,l]));
   for(const [id,neighbors] of [...adjacency].sort((a,b)=>b[1].size-a[1].size)){
+    if(only && !only.has(id)) continue;
     const penalty=[0,0,0,0,0,0];
     for(const [other,weight] of neighbors){
       const i=byId.get(other)!.trace;
@@ -164,6 +165,12 @@ export function traceColours(net: Network, drawing: Drawing): (number|undefined)
   const copy={...drawing,links}, adjacency: Neighbors=new Map();
   if (!inspect(net,copy,adjacency).errors.length) assignTraces(copy,adjacency);
   return links.map(l=>l.trace);
+}
+
+/** Give the links in `only` their trace colours, in place. Every other link keeps the colour that it has, or none. */
+export function extendTraces(net: Network, drawing: Drawing, only: ReadonlySet<string>) {
+  const adjacency: Neighbors=new Map();
+  if (!inspect(net,drawing,adjacency).errors.length) assignTraces(drawing,adjacency,only);
 }
 
 /** Compare the final geometry with the independent topology, including extra or

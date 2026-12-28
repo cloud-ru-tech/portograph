@@ -11,7 +11,7 @@ import { placementFailure } from '../placement/error.js';
 import { engineWarning } from '../placement/engine.js';
 import { canonicalStatements } from '../placement/statements.js';
 import { outcomeEvents } from '../placement/report.js';
-import { restoreAutoLayout, viewportWarnings, type LayoutSearch } from './index.js';
+import { IncrementalLayoutError, restoreAutoLayout, viewportWarnings, type IncrementalReport, type LayoutSearch } from './index.js';
 import { text } from 'node:stream/consumers';
 
 import { lstat, mkdir, readFile, realpath, stat, writeFile } from 'node:fs/promises';
@@ -26,9 +26,14 @@ export const autoUsage = [
   '       portograph render <input.yaml> -o <out.svg|out.drawio|out.png> [--scale 2] [--save-layout layout.json]',
   '       portograph layout <input.yaml> -o <layout.json>',
   '       Both automatic commands accept [--alternatives NEW_DIR] [--engine free|grid|general] [--previous saved.json].',
+  '       They also accept [--incremental [--allow-full]] beside --previous.',
   '       --parallel runs placement families in two local workers. --fast uses a smaller search budget.',
   '       --previous gives the saved layout of the topology before an edit. It is read only and breaks close calls.',
   '       On a sheet with placement it also adds candidates, so the result can differ by more than a close call.',
+  '       --incremental with --previous draws the edit on that drawing: the other objects keep their places and routes.',
+  '       Nearby nodes move only when no valid drawing keeps them in place, or for a clear gain.',
+  '       When there is no valid drawing of that kind, the status is 3 and no file is written. --allow-full then permits',
+  '       a full layout. --fast, --parallel and --engine apply only to that full layout; --engine needs --allow-full.',
   '       portograph render <input.yaml> --layout <layout.json> -o <out.svg|out.drawio|out.png> [--scale 2]',
   '       Automatic exports accept [--theme auto|light|dark|print|classic] [--no-legend] [--no-title]. Draw.io accepts --icons profile|cisco19.',
   '       SVG accepts --meta key[,key...]: the user meta keys to write as data-meta-<key> attributes. The default writes none.',
@@ -73,8 +78,8 @@ async function distinctFiles(paths: string[]) {
   }
 }
 
-const switches=['--no-title','--no-legend','--fast','--parallel','--progress','--force','--timings'];
-const searchOptions=['--engine','--previous','--alternatives','--parallel','--fast'];
+const switches=['--no-title','--no-legend','--fast','--parallel','--progress','--force','--timings','--incremental','--allow-full'];
+const searchOptions=['--engine','--previous','--alternatives','--parallel','--fast','--incremental','--allow-full'];
 function command(args:string[]) {
   const verb=args[0]!;
   const flags=new Map<string,string>();
@@ -100,6 +105,13 @@ function command(args:string[]) {
   const output=flags.get('-o')??'-';
   const engine=flags.get('--engine') as Engine|undefined;
   if(engine && !engines.includes(engine))throw Error('Expected --engine free, grid or general');
+  if(flags.has('--allow-full') && !flags.has('--incremental'))throw Error('--allow-full needs --incremental');
+  if(flags.has('--incremental')) {
+    if(flags.has('--layout'))throw Error('--incremental draws an edit of a topology: do not use it together with --layout');
+    if(!flags.has('--previous'))throw Error('--incremental needs --previous, the saved layout of the topology before the edit');
+    // An incremental layout has no search that an engine could restrict.
+    if(engine && !flags.has('--allow-full'))throw Error('--engine applies to a full layout: with --incremental, add --allow-full or remove --engine');
+  }
   if(verb==='layout' && !flags.has('--alternatives') && flags.has('--theme'))
     throw Error('--theme needs --alternatives when saving layout only');
   const format=flags.get('--format');
@@ -131,6 +143,22 @@ function looksSaved(source:string) {
     const value=JSON.parse(source);
     return value && ('portografLayout' in value || 'drawing' in value || 'stage' in value || 'document' in value);
   } catch { return false; } // A flow-style YAML mapping need not be JSON.
+}
+
+/** The line that names the chosen drawing. An incremental drawing comes from no engine, and it counts its own work. */
+function selection({incremental,recommended,alternatives,refused}:LayoutSearch) {
+  if(incremental?.level===0) return 'Selected the previous drawing (no geometric edit)';
+  if(incremental && incremental.level!=='full') {
+    const {proposals,refused:failed}=incremental.work;
+    return 'Selected the incremental drawing ('+(proposals-failed)+' valid, '+failed+' rejected)';
+  }
+  return 'Selected '+recommended.engine+' ('+(1+alternatives.length)+' valid, '+refused.length+' rejected)';
+}
+
+/** The short text form of the incremental report. */
+function changes({added,movedNodes,reroutedLinks,crossings}:IncrementalReport) {
+  return 'Moved nodes: '+movedNodes.length+', rerouted links: '+reroutedLinks.filter(l=>l.cause!=='new').length+', new links: '+added.links.length+
+    ', crossings: '+crossings.before+' before, '+crossings.after+' after';
 }
 
 /** Each alternative SVG carries the selected `meta` keys, as the main SVG does. */
@@ -201,13 +229,22 @@ export async function autoMain(args:string[]):Promise<number> {
           const filtered=engineWarning(canonicalStatements(document),engine);
           if(filtered)emit(filtered);
           const previous=previousPath?await readPrevious(previousPath):undefined;
-          const options={engine,...(previous===undefined?{}:{previous}),...(flags.has('--fast')?{fast:true}:{})};
+          const options={engine,...(previous===undefined?{}:{previous}),...(flags.has('--fast')?{fast:true}:{}),
+            ...(flags.has('--incremental')?{incremental:{allowFull:flags.has('--allow-full')}}:{})};
           if(flags.has('--progress')||process.env.PORTOGRAPH_PROGRESS==='1')
             process.stderr.write(json?'{"kind":"progress","event":"layout"}\n':'portograph: starting layout\n');
           status=3;
           result=flags.has('--parallel')?await autoLayoutParallel(document,options):autoLayout(document,options);
           model={document,drawing:result.recommended.drawing};
-          emit({code:'LAYOUT_SELECTED',severity:'info',message:'Selected '+result.recommended.engine+' ('+(1+result.alternatives.length)+' valid, '+result.refused.length+' rejected)'});
+          const {incremental}=result;
+          if(incremental?.fallback) emit({code:'INCREMENTAL_FALLBACK',severity:'warning',
+            message:'No valid drawing keeps the other objects in place, so this is a full layout: '+incremental.fallback.join('; ')});
+          emit({code:'LAYOUT_SELECTED',severity:'info',message:selection(result)});
+          if(incremental?.warning) emit({code:'INCREMENTAL_CROSSINGS',severity:'warning',message:incremental.warning+' Lay the topology out without --incremental to compare.'});
+          if(incremental) {
+            if(json) process.stderr.write(JSON.stringify({kind:'incremental',source:file,...incremental})+'\n');
+            else emit({code:'INCREMENTAL_LAYOUT',severity:'info',message:changes(incremental)});
+          }
         }
       }
       status=3;
@@ -252,6 +289,10 @@ export async function autoMain(args:string[]):Promise<number> {
     if (e instanceof InputError && (e.code === GROUP_PORT_DRAWING_MISMATCH || e.code === 'INVALID_TYPE')) {
       report(json, source, { severity: 'error', code: e.code, path: e.path, message: e.message.slice(e.path.length + 2) });
       return 2;
+    }
+    if (e instanceof IncrementalLayoutError) {
+      report(json,source,{severity:'error',code:e.code,message:e.message+' The option --allow-full permits it.'});
+      return 3;
     }
     const placed=placementFailure(e);
     if(placed) {

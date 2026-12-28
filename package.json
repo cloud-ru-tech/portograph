@@ -1,6 +1,6 @@
 {
   "name": "portograph",
-  "version": "0.8.1",
+  "version": "0.8.2",
   "description": "Local network diagrams from nodes, ports and links. Export SVG, editable draw.io or PNG.",
   "keywords": [
     "diagram",
@@ -73,6 +73,7 @@
     "docs/hand-layout.md",
     "docs/drawio-editing.md",
     "docs/drawio-import.md",
+    "docs/incremental-layout.md",
     "docs/drawio-binding-contract.md",
     "docs/svg-binding-contract.md",
     "CHANGELOG.md",
@@ -91,6 +92,8 @@
     "corpus:run": "node scripts/ensure-build.mjs && node scripts/corpus.mjs",
     "sweep": "node scripts/with-lock.mjs sweep -- npm run sweep:run --silent --",
     "sweep:run": "node scripts/ensure-build.mjs && node scripts/sweep.mjs",
+    "edit-corpus": "node scripts/with-lock.mjs edit-corpus -- npm run edit-corpus:run --silent --",
+    "edit-corpus:run": "node scripts/ensure-build.mjs && node scripts/edit-corpus.mjs",
     "r3": "node scripts/with-lock.mjs r3 -- npm run r3:run --silent --",
     "r3:run": "node scripts/ensure-build.mjs && node scripts/r3.mjs",
     "gate:compare": "node scripts/gate-compare.mjs",

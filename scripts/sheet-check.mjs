@@ -1018,7 +1018,11 @@ export const shortHash = (text) => createHash('sha256').update(text).digest('hex
  */
 export function measureSheet(api, text) {
   const doc = api.parse(text);
-  const search = api.autoLayout(doc);
+  return measureLayout(api, doc, api.autoLayout(doc));
+}
+
+/** The checks and the counts of one finished layout of `doc`: the steps of `measureSheet` after `autoLayout`. */
+export function measureLayout(api, doc, search) {
   const drawing = search?.recommended?.drawing;
   if (drawing === undefined) throw new Error('autoLayout returned no recommended drawing');
   const found = Object.fromEntries(CHECKS.map((id) => [id, []]));

@@ -1198,7 +1198,7 @@ and a named group port gets it always.
 
 A previous drawing (`--previous`) has a smaller check: its format, its geometry digest and its structure (`structureFault`:
 fields of the right type, known owners, parents and link ends). The rules of stage 5 do not apply to it, for example a link end that is not on
-its port is accepted. It is never drawn, and its topology may differ. The new drawing is checked in full. It does not fix a
+its port is accepted. Its topology may differ. An ordinary search never draws it; an [incremental layout](#incremental-layout) reuses its geometry. The new drawing is checked in full. It does not fix a
 seat: a port of a node or a group can change its side when no close candidate keeps it.
 
 ## Stage 9 — export
@@ -1218,6 +1218,34 @@ resvg and is Node only.
 With a supplied or attached topology, export measures group ports again and checks the content, ends and
 frame directions of their links. A binding-only source gives the identities and any stated labels and classes.
 A mismatch raises `GROUP_PORT_DRAWING_MISMATCH`. Save and replay check the full topology and measured geometry.
+
+## Incremental layout
+
+With `incremental` (`--incremental`), the previous drawing is the base of the new one (`src/auto/incremental/`).
+Stages 1 and 5 run as usual; the search of stages 2 to 4 and the revisions and ranking of stages 6 and 7 do not.
+An input with the topology of the previous layout is a replay of that file. Otherwise the layout matches the old
+objects to the new ones by identity (`match.ts`, which also gives the difference of the two topologies to the report
+and to the gain), keeps the matched boxes, ports and wires in their old coordinates, places each
+new object in free space and routes the new and the obstructed links with the old wires as they are. The open
+choices (growth of a box, place, port variant, seat) form a descent: change one, draw the whole sheet, check it (stage 5) and keep the
+better drawing. When the first drawing fails, each step (growth, place, seat, relation, route) reports all of its faults, and
+`mend.ts` corrects them together: faults that share no choice each walk through their own changes, one drawing tries the next
+change of all of them, and a change that removes its fault stays. The number of complete drawings has a fixed bound (R4). Level 1
+keeps each old node. A box grows on the sides without linked ports (`growths`); a port that gets its first link holds no side
+and takes its seat after that. Objects take their size, place and seat one after
+the other, so a list of choices has one cut (`eligible`): it starts with the choices that break no required relation, and one choice for each
+different shift of a box, or for each side of a port, stays behind them, since a later object can need it. Of the boxes that a required
+relation joins, the one that must go farthest grows first, and the others of its row follow it to its height (`fittingOrder`). When level 1
+has no drawing then, it looks once more in the reverse order. A relation counts with the objects and port seats that have a place (`violation`). A place must meet the required relations before the list of places is cut (`spotsFor`). When an object of the edit has no place
+beside the others that meets every condition, one more search of level 1 looks at all
+free room of its frame (`anywhere`). The result is that drawing, or one of level 2 that moves less and leaves alone all that the author
+did not change (`leavesAlone`), and keeps the preferred relations of the first one. When level 1 has no
+valid drawing, level 2 relaxes the neighbourhood of the edit in three steps (`repairs`): boxes grow with their linked
+ports; the ends of a link part for its label (`gap.ts`); one node takes another place, or the nodes beside shift, or the
+frames beside shift as blocks. Among the drawings of a step the one with the least motion wins (`effort`). A wire between two ends that shifted together goes with them. A level 2
+drawing replaces another valid level 1 drawing only for a clear gain (`gain.ts`), which counts crossings and severe detours of
+the links of the edit and never the cost, and it keeps the preferred relations of the level 1 drawing (`keepsPreferences`). With `allowFull`, a failure runs stages 2 to 9 and the report gives the reasons. The result
+saves, replays and exports as any drawing. User rules: [incremental layout](../incremental-layout.md).
 
 ## Hand layout
 

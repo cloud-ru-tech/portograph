@@ -1,0 +1,35 @@
+# Expected: a cross of five groups with one device in the middle. When a second device comes into the middle group, an
+# incremental layout has no room for it: one neighbour frame shifts as a block, and all other devices keep their places
+# (test/incremental.test.ts).
+portograph: 3
+groups:
+  north: {label: North}
+  west: {label: West}
+  middle: {label: Middle}
+  east: {label: East}
+  south: {label: South}
+nodes:
+  n1: {group: north}
+  n2: {group: north}
+  n3: {group: north}
+  w: {group: west}
+  m: {group: middle}
+  e: {group: east}
+  s1: {group: south}
+  s2: {group: south}
+  s3: {group: south}
+placement:
+  - {sameRow: [n1, n2, n3]}
+  - {sameRow: [w, m, e]}
+  - {sameRow: [s1, s2, s3]}
+  - {above: [north, middle]}
+  - {above: [middle, south]}
+links:
+  - [n1, w]
+  - [n2, m]
+  - [n3, e]
+  - [w, s1]
+  - [m, s2]
+  - [e, s3]
+  - [w, m]
+  - [m, e]

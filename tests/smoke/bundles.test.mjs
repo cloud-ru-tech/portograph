@@ -155,3 +155,27 @@ test('no output file names a path outside the package', () => {
     }
   }
 });
+
+test('each entry draws an edited topology on a saved layout, and names a failure', () => {
+  const before = 'portograph: 3\nnodes: {a: [p, q], b: [p]}\nlinks:\n  - [a.p, b.p]\n';
+  const after = 'portograph: 3\nnodes: {a: [p, q], b: [p], c: [p]}\nlinks:\n  - [a.p, b.p]\n  - [a.q, c.p]\n';
+  const run = api => {
+    const document = api.parseTopology(before);
+    const drawing = api.autoLayout(document).recommended.drawing;
+    const previous = api.saveAutoLayout(document, drawing);
+    const result = api.autoLayout(api.parseTopology(after), { previous, incremental: true });
+    // Require the order of heights that two old frames do not have: an edit moves no frame past another one.
+    const framed = 'portograph: 3\ngroups: {g: {}, h: {}}\nnodes: {a: {group: g}, b: {group: h}}\nlinks:\n  - [a, b]\n', sheet = api.parseTopology(framed);
+    const old = api.autoLayout(sheet).recommended.drawing, [g, h] = ['g', 'h'].map(id => old.items.find(item => item.id === id));
+    const wish = api.parseTopology(framed + 'placement:\n  - {above: ' + (g.y < h.y ? '[h, g]' : '[g, h]') + '}\n');
+    let failure;
+    try { api.autoLayout(wish, { previous: api.saveAutoLayout(sheet, old), incremental: true }); } catch (error) { failure = error instanceof api.IncrementalLayoutError && error.code; }
+    return { drawing: JSON.stringify(result.recommended.drawing), level: result.incremental.level, failure };
+  };
+  const expected = run(node);
+  assert.equal(expected.level, 1);
+  assert.equal(expected.failure, 'INCREMENTAL_FAILED');
+  for (const [name, api] of [['browser.js', browser], ['portograph.umd.cjs', global], ['index.cjs', cjs]]) {
+    assert.deepEqual(run(api), expected, name);
+  }
+});
