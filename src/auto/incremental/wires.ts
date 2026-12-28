@@ -37,8 +37,9 @@ const LEADS = [10, 22, 40, 70] as const;
 interface Priced { points: Point[]; price: number }
 
 /** The best wire for `cable` in `d`, which must not hold that link. `seeds` are ready routes to compare, such as the old
- * route of a link that turned round. `halo` permits a straight link behind a group title. */
-export function drawWire(d: Drawing, cable: Cable, unit: number, work: WireWork, seeds: readonly Point[][] = [], halo = true): Wire | undefined {
+ * route of a link that turned round. Without `careful` the first route found is good enough. `halo` permits a straight
+ * link behind a group title. */
+export function drawWire(d: Drawing, cable: Cable, unit: number, work: WireWork, seeds: readonly Point[][] = [], careful = true, halo = true): Wire | undefined {
   const pins = new Map(d.pins.map(p => [p.id, p])), items = new Map(d.items.map(b => [b.id, b]));
   const a = pins.get(cable.from)!, b = pins.get(cable.to)!, u = items.get(a.owner)!, v = items.get(b.owner)!;
   const sides = frameEnds(d.items), scene = detourScene(d);
@@ -65,24 +66,27 @@ export function drawWire(d: Drawing, cable: Cable, unit: number, work: WireWork,
     }
     return price + bounce(points, a, b, unit);
   };
-  let best: ReturnType<typeof finish>;
+  let best: ReturnType<typeof finish>, bare: boolean;
   const offer = (points: Point[], price: number) => {
     if (!Number.isFinite(price) || (best && price >= best.price)) return;
-    best = finish({ points, price }) ?? best;
+    const done = finish({ points, price });
+    if (done) best = done; else bare = true;
   };
   for (const points of [...seeds, [center(a), center(b)]]) offer(points, priceOf(points, points.length === 2));
   // Every other route has a turn, so it costs at least one unit more than the straight line.
   const direct = Math.hypot(center(a).x - center(b).x, center(a).y - center(b).y);
-  if (best && best.price <= direct + unit) return best.wire;
+  if (best && (!careful || best.price <= direct + unit)) return best.wire;
   for (const reach of [Math.max(5 * unit, direct / 2), Infinity]) {
+    bare = false;
     const search = searchWire(d, scene, a, b, ends, inside, outside, foreign, step, unit, reach);
     // Any route bounds the search of the best one, so look for one fast when there is none.
-    for (const haste of best ? [1] : [3, 1]) {
+    for (const haste of best ? [1] : careful ? [3, 1] : [3]) {
       const points = search(best?.price ?? Infinity, haste, work);
       if (points) offer(points, priceOf(points));
       else if (haste > 1) break;
     }
-    if (best) break;
+    // A wider search finds the same route again when only its label has no place.
+    if (best || bare) break;
   }
   return best?.wire;
 }

@@ -22,9 +22,12 @@ const GAIN_PROPOSALS = 10;
 const UNTIDY = 0.4;
 /** The price of one size unit of way of a moved node, in the same units. The number of moved nodes counts before it. */
 const WAY = 0.05;
-/** A search starts no other drawing after this many checked runs (`WireWork.scans`): some seconds of work. All trials of
- * a clear gain together have the second number. */
+/** A search starts no other drawing after this many checked runs (`WireWork.scans`): some seconds of work. All steps of
+ * level 2 together have the second number, and all trials of a clear gain the third. The first drawing of each search is
+ * still tried until all together reach `LAST_SCANS`. */
 const SCANS = 5_000_000;
+const REPAIR_SCANS = 5_000_000;
+const LAST_SCANS = 45_000_000;
 const GAIN_SCANS = 1_500_000;
 
 type Trial = Drawn & { counts: Map<string, number> };
@@ -102,13 +105,14 @@ function standing(net: Network, old: Drawing, contents?: Contents) {
   const still = search(edit, { released: new Set() }, calmer(edit), PROPOSALS, SCANS), { kept } = still;
   let { reasons } = still;
   if (still.best) return { edit, kept, base: still.best, level: 1 as const, reasons };
+  const spent = edit.work.scans, left = () => REPAIR_SCANS - (edit.work.scans - spent);
   for (const step of repairs(nearby(net, old, edit.match, kept))) {
-    const found = step.map(relax => search(edit, relax, calmer(edit), PROPOSALS, SCANS)), better = calmer(edit);
+    const found = step.flatMap(relax => edit.work.scans < LAST_SCANS ? search(edit, relax, calmer(edit), PROPOSALS, left()) : []), better = calmer(edit);
     const base = found.flatMap(f => f.best ?? []).reduce<Drawn | undefined>((a, b) => a && !better(b, a) ? a : b, undefined);
     if (base) return { edit, kept, base, level: 2 as const, reasons };
     // The reasons that stay when more objects may move are the ones that a reader can act on.
-    const left = found.flatMap(f => f.reasons);
-    if (left.length) reasons = [...new Set(left)];
+    const open = found.flatMap(f => f.reasons);
+    if (open.length) reasons = [...new Set(open)];
   }
   return { edit, kept, base: undefined, level: 2 as const, reasons };
 }

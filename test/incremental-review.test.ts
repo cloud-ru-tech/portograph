@@ -70,6 +70,16 @@ describe('a longer name', () => {
     expect(side(drawing)).toBe(side(autoLayout(d).recommended.drawing));
     expect(wire(drawing, 'ab').points).toHaveLength(2);
   });
+  it('of a port whose link starts at its outer edge keeps the link', () => {
+    const file = 'goldens/synthetic/a-wide-card-row-staggers-under-a-budget.yaml', sheet = parseTopology(readFileSync(file, 'utf8')), next = edited(sheet, 'rename-port', file, linkIds(sheet))!.doc;
+    const { drawing, report } = redraw(next, first(sheet));
+    expect(report.movedNodes).toEqual([]);
+    expect(evaluate(makeNetwork(next), drawing).errors).toEqual([]);
+  });
+  it('of a node pushes the title of its frame outward', () => {
+    const file = 'goldens/synthetic/a-lateral-port-link-crosses-a-tier-gap.yaml', sheet = parseTopology(readFileSync(file, 'utf8')), next = edited(sheet, 'rename-long', file, linkIds(sheet))!.doc;
+    expect(redraw(next, first(sheet)).report).toMatchObject({ level: 1, movedNodes: [] });
+  });
   it('of a group finds a place in a deeper title strip', () => {
     const sheet = parseTopology(readFileSync('goldens/synthetic/a-ring-closes-above-its-row.yaml', 'utf8')), next = structuredClone(sheet), previous = first(sheet);
     next.groups.row!.label = 'Row and the other place';

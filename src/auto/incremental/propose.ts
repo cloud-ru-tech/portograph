@@ -21,6 +21,10 @@ import type { Body, Drawing, Network, Pin, Point, Terminal, Wire } from '../type
 /** The places of one new object, and the seats of one port, that a search tries. */
 const SPOTS = 6;
 const SEATS = 4;
+/** The checked runs (`WireWork.scans`) of the wires in one drawing: after the first number each link takes its first route
+ * and no better one, and after the second the drawing fails. A mesh bus that dissolves can leave a hundred links. */
+const CAREFUL = 5_000_000;
+const MOST = 15_000_000;
 
 /** One choice for each open question of an edit: the place and the port variant of each new object, and the seat of each
  * free port. A missing entry is 0, the best by the estimate. */
@@ -188,17 +192,23 @@ function connect(net: Network, old: Drawing, match: Match, kept: Kept, units: re
     const inner = w.points.slice(1, -1), near = Math.hypot(w.points[0]!.x - a.x, w.points[0]!.y - a.y) <= Math.hypot(w.points.at(-1)!.x - a.x, w.points.at(-1)!.y - a.y);
     return [[a, ...(near ? inner : inner.reverse()), b]];
   };
-  const failed: string[] = [], spent = work.exhausted;
-  // The second round gives each link one more search beside all the others.
-  for (const round of [0, 1]) for (const link of missing) {
+  const spent = work.exhausted, start = work.scans, used = () => work.scans - start;
+  const redraw = (link: Network['links'][number]) => {
     const before = wires.get(link.id);
-    if (round && missing.length < 2) break;
     wires.delete(link.id);
-    const w = drawWire(draw(), link, unit, work, before ? [before.points] : seedsOf(link)) ?? before;
+    const w = drawWire(draw(), link, unit, work, before ? [before.points] : seedsOf(link), used() < CAREFUL) ?? before;
     if (w) wires.set(link.id, w);
-    else if (round || missing.length < 2) failed.push(`No free route for link ${link.id} beside the links that stay${work.exhausted > spent ? ' within the search limit' : ''}`);
-  }
-  if (failed.length) return { errors: failed };
+    return !!w;
+  };
+  const bare = () => missing.filter(l => !wires.has(l.id));
+  const failed = () => ({ errors: bare().map(l => `No free route for link ${l.id} beside the links that stay${work.exhausted > spent || used() >= MOST ? ' within the search limit' : ''}`) });
+  for (const link of missing) if (used() >= MOST) return failed(); else redraw(link);
+  // The second round gives each link one more search beside all the others. A link that has no route yet comes first,
+  // since the drawing fails without it.
+  const open = missing.length > 1 ? bare() : [];
+  for (const link of open) if (!redraw(link)) return failed();
+  if (bare().length) return failed();
+  if (missing.length > 1) for (const link of missing) if (!open.includes(link) && used() < CAREFUL) redraw(link);
   const drawn = draw(), haloed: Drawing = { ...drawn, items: chordHalos(drawn) };
   const aligned = canvasOf(old, alignLinkLabels(haloed, new Set(links.keys())));
   // The colours are written in place, and the kept wires belong to every trial.

@@ -45,9 +45,18 @@ function wrap(stage: Stage, group: Item, pad: number): Body {
  * it does not choose its place. */
 function around(stage: Stage, parent: string | undefined, box: Rect, self: string, was?: Rect): Change | string {
   const gap = GAPS.at(-1)!, near = meets(stage, parent, box, 4, self) ?? hold(stage, parent, [box], gap);
-  if (typeof near !== 'string' || !stage.give) return near;
-  const free = rooms(stage, parent, box, gap, self, was);
-  return typeof free === 'string' ? free : free[0]!;
+  if (typeof near !== 'string') return near;
+  const free = stage.give ? rooms(stage, parent, box, gap, self, was) : near;
+  if (typeof free !== 'string') return free[0]!;
+  // The title of the frame can go outward with its edge.
+  const frame = parent === undefined ? undefined : stage.bodies.get(parent), t = frame?.titleBox;
+  if (!frame?.title.text || !t || !overlaps(expand(t, 4), box)) return free;
+  const low = t.y + t.h / 2 > frame.y + frame.h / 2, by = Math.ceil(low ? bottom(box) + 4 - t.y : bottom(t) + 4 - box.y);
+  const change = stretch(stage, frame, low ? { S: by } : { N: by }), next = apply(stage, change), [grown] = change.bodies;
+  if (!stage.give?.ports && change.pins.some(p => p.active)) return free;
+  const outer = around(next, frame.parent, outline(next, grown!), frame.id, outline(stage, frame)), inner = around(next, parent, box, self, was);
+  if (typeof outer === 'string' || typeof inner === 'string' || inner.bodies.length) return free;
+  return { bodies: [...outer.bodies, grown!], pins: [...change.pins, ...outer.pins] };
 }
 
 /** The frame with a place for its new title. In this order: clear of everything; on straight links, which can run behind a
@@ -172,8 +181,10 @@ export function keepPrevious(net: Network, old: Drawing, match: Match, released:
     const from = match.pins.get(link.from)!, to = match.pins.get(link.to)!;
     const still = (p: Terminal | undefined, q: Terminal) => p && p.side === q.side && Math.abs(center(p).x - center(q).x) < eps && Math.abs(center(p).y - center(q).y) < eps;
     if (!still(a, from) || !still(b, to)) { links.set(link.id, relaxed(link.from) || relaxed(link.to) ? 'relaxed' : 'edited'); continue; }
-    // A port that is shared now has no outer end: the link starts at the middle of the port again.
-    const centred = was.outerEnds && !((was.outerEnds === 'to' || takesOuterEnd(a!)) && (was.outerEnds === 'from' || takesOuterEnd(b!)));
+    // A port that is shared now has no outer end, and the outer end of a longer port stands elsewhere: the link starts at
+    // the middle of the port again.
+    const resized = [[a!, from], [b!, to]].some(([p, q]) => p!.w !== q!.w || p!.h !== q!.h);
+    const centred = was.outerEnds && (resized || !((was.outerEnds === 'to' || takesOuterEnd(a!)) && (was.outerEnds === 'from' || takesOuterEnd(b!))));
     if (centred) { links.set(link.id, 'edited'); }
     const label = link.label && was.label && link.label.w === was.label.w && link.label.h === was.label.h;
     // The old route can stay, but the new label needs a place beside it.
