@@ -673,7 +673,7 @@ export function renderAutoDrawio(d: Drawing, theme: AutoTheme='auto', source?: B
       }),
     }, element('mxGeometry', { x: rotated ? 0 : anchor?.x ?? 0, y: rotated ? 0 : anchor?.y ?? 0, relative: 1, as: 'geometry' }, children)));
     // A turned label is a relative child of its link: it stays editable and follows the link when an end moves.
-    // `labelAutoRotate` turns it with the link; older versions of draw.io read `rotation`. Its chip is the background of the text, as on an edge,
+    // `labelAutoRotate` turns it with the link. `rotation` is the drawn angle, for older versions of draw.io. Its chip is the background of the text, as on an edge,
     // so the chip fits a new text and stays centred. A filled box keeps its old size.
     if (rotated && area && anchor && w.label && link) {
       const owner=link.attributes['pg-id']!;

@@ -342,9 +342,13 @@ describe('the corners of a link in draw.io', () => {
     expect(labelled(above, 0, 'c.w', 'a.s', S[1], S[0])).toEqual({ turns: true, y: -9.5, rest: [0, 0] });
   });
 
-  it('gives no key to a label that draw.io would turn away from its drawn angle', () => {
-    // draw.io reads a line straight down from the top to the bottom, and the drawing never does.
-    expect(labelled(p(90.5, 210), 0, 'a.s', 'b.n', p(100, 160), p(100, 260))).toEqual({ turns: false, y: -9.5, rest: [0, 0] });
+  it('turns a label on a line straight down too, at the same place, and keeps the drawn angle for older versions', () => {
+    expect(labelled(p(90.5, 210), 0, 'a.s', 'b.n', p(100, 160), p(100, 260))).toEqual({ turns: true, y: -9.5, rest: [0, 0] });
+    const w: Wire = { ...wire('w', 'a.s', 'b.n', p(100, 160), p(100, 260)), label: text, labelBox: { x: 85, y: 200, w: 11, h: 20 }, labelSegment: 0 };
+    expect(exported(site(w)).get('pg-linkLabel~w')!.style.rotation).toBe('-90');
+  });
+
+  it('gives no key to level text that draw.io would turn away from its drawn angle', () => {
     // Level text beside a vertical or a slanted line.
     expect(labelled(p(85, 210), undefined, 'b.n', 'a.s', p(100, 260), p(100, 160)).turns).toBe(false);
     expect(labelled(p(200, 120), undefined, 'a.s', 'c.w', p(100, 160), p(300, 130)).turns).toBe(false);
@@ -352,7 +356,7 @@ describe('the corners of a link in draw.io', () => {
 
   it('takes the run that draw.io takes on a line with corners', () => {
     const line = [p(140, 130), p(260, 130), p(260, 290), p(140, 290)];
-    expect(labelled(p(250.5, 210), 1, 'a.e', 'b.e', ...line).turns).toBe(false);
+    expect(labelled(p(250.5, 210), 1, 'a.e', 'b.e', ...line)).toEqual({ turns: true, y: -9.5, rest: [0, 0] });
     expect(labelled(p(250.5, 210), 1, 'b.e', 'a.e', ...[...line].reverse())).toEqual({ turns: true, y: 9.5, rest: [0, 0] });
     // Beside a corner: draw.io measures `y` from the run after the corner, and takes the angle of the first of the nearest runs.
     expect(labelled(p(270, 120), undefined, 'a.e', 'b.e', ...line)).toEqual({ turns: true, y: 10, rest: [0, -10] });
@@ -362,9 +366,9 @@ describe('the corners of a link in draw.io', () => {
     const none = { x: 0, y: 0 };
     expect(linkLabelPlace([p(0, 0), p(100, 0), p(100, 0), p(100, 50)], 0.2, { x: 0, y: -8 }, 0)).toEqual({ y: 8, rest: none, turns: true });
     expect(linkLabelPlace([p(0, 0), p(100, 1e-12)], 0, { x: 0, y: -8 }, 0)).toEqual({ y: 8, rest: none, turns: true });
-    // A line up that leans to the left by noise is a line that draw.io reads downward.
+    // A vertical line keeps its key when noise makes it lean.
     expect(linkLabelPlace([p(0, 100), p(0, 0)], 0, none, -90).turns).toBe(true);
-    expect(linkLabelPlace([p(0, 100), p(-1e-9, 0)], 0, none, -90).turns).toBe(false);
+    expect(linkLabelPlace([p(0, 100), p(-1e-9, 0)], 0, none, -90).turns).toBe(true);
   });
 
   it('gives an end dot the colour of its port', () => {

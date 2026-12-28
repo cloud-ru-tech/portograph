@@ -817,6 +817,11 @@ function autoAngle(line, c) {
   if (angle < 0) angle += 360;
   return angle > 90 && angle < 270 ? angle - 180 : angle;
 }
+/** Whether the run of a turned link label goes straight down. */
+function goesDown(wire) {
+  const a = wire.points[wire.labelSegment], b = wire.points[wire.labelSegment + 1];
+  return a !== undefined && b !== undefined && Math.abs(b.x - a.x) < 1e-5 && b.y > a.y;
+}
 /** The drawn angle of a link label: that of its run, read from the left to the right, and from the bottom to the top on a vertical run. */
 function drawnAngle(wire) {
   const a = wire.points[wire.labelSegment], b = wire.points[wire.labelSegment + 1];
@@ -922,6 +927,7 @@ function placedLinkProblems(cells, links, labels, drawing, drawingIds, contractI
       found.add(`the label of ${what} is not its text on its own edge and relative`);
       continue;
     }
+    if (drawnAngle(wire) !== 0 && styleOf(holder).get('labelAutoRotate') !== '1') found.add(`the label of ${what} does not turn with its link in draw.io`);
     // A positive `y` is on the left of the way of travel.
     const offset = offsetOf(geometry), at = measure(geometry, 'x'), gap = measure(geometry, 'y'), on = alongLine(line, at), run = labelRun(line, at);
     const from = { x: on.x + gap * run.y, y: on.y - gap * run.x };
@@ -929,7 +935,9 @@ function placedLinkProblems(cells, links, labels, drawing, drawingIds, contractI
     const c = { x: from.x + offset.x + (chip ? w / 2 : 0), y: from.y + offset.y + (chip ? h / 2 : 0) }, want = centre(wire.labelBox);
     if (!(Math.hypot(c.x + drawing.canvas.x - want.x, c.y + drawing.canvas.y - want.y) <= SAME)) found.add(`the label of ${what} has another place in draw.io than in the drawing`);
     const style = styleOf(holder), turn = style.get('labelAutoRotate') === '1' ? autoAngle(line, c) : chip ? Number(style.get('rotation') ?? 0) : 0;
-    if (!(Math.abs(((turn - drawnAngle(wire)) % 360 + 540) % 360 - 180) <= SAME)) found.add(`the label of ${what} has another angle in draw.io than in the drawing`);
+    // draw.io reads a label on a run straight down from the top to the bottom, half a turn from the drawing.
+    const apart = Math.abs(((turn - drawnAngle(wire)) % 360 + 540) % 360 - 180);
+    if (!(apart <= SAME || (style.get('labelAutoRotate') === '1' && goesDown(wire) && 180 - apart <= SAME))) found.add(`the label of ${what} has another angle in draw.io than in the drawing`);
     for (const body of later(holder)) if (turnedOverlap(c, w, h, turn, box(body.id))) found.add(`${name(body)} paints over the label of ${what} in draw.io`);
   }
 }

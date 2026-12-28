@@ -105,14 +105,15 @@ export const pinned = (prefix: 'exit' | 'entry', [x, y]: Place) => ({ [`${prefix
 /** The point of a pin on the box of its cell. The draw.io line starts or ends there. */
 export const pinPoint = (box: Rect, [x, y]: Place): Point => ({ x: box.x + x * box.w, y: box.y + y * box.h });
 
-/** The largest difference in degrees between the drawn angle of a label and the angle of draw.io that no eye sees. */
+/** The largest difference in degrees between the direction of a drawn label and that of draw.io that no eye sees. */
 const SAME_ANGLE = 0.01;
 /**
  * A link label as draw.io 33 places it. `line` is the line that the file gives, from pin to pin, `x` the place of the label on it
  * (-1 to 1), `gap` the way from that place to the middle of the label, and `angle` the drawn angle.
  * `y` is the part of the gap at right angles to the run, positive on the left of the way of travel: it turns with the link.
- * `rest` is the part that `y` cannot hold. `turns` says that `labelAutoRotate` gives the drawn angle, so the key changes no picture.
- * draw.io reads a label on a run straight down from the top to the bottom, and the drawing reads it from the bottom to the top.
+ * `rest` is the part that `y` cannot hold. `turns` says that draw.io lays the text along the same line as the drawing, so the label takes
+ * `labelAutoRotate`. The two angles are equal, or half a turn apart on a run straight down: draw.io reads that from the top to the
+ * bottom, and the drawing from the bottom to the top. The box of the label covers the same area in both.
  */
 export function linkLabelPlace(line: readonly Point[], x: number, gap: Point, angle: number): { y: number; rest: Point; turns: boolean } {
   const runs = line.slice(1).map((b, i) => { const a = line[i]!, dx = b.x - a.x, dy = b.y - a.y; return { a, dx, dy, length: Math.hypot(dx, dy) }; });
@@ -135,5 +136,6 @@ export function linkLabelPlace(line: readonly Point[], x: number, gap: Point, an
   }
   turned = (turned + 360) % 360;
   if (turned > 90 && turned < 270) turned -= 180;
-  return { y, rest, turns: Math.abs((turned - angle + 540) % 360 - 180) < SAME_ANGLE };
+  const apart = Math.abs(turned - angle) % 180;
+  return { y, rest, turns: Math.min(apart, 180 - apart) < SAME_ANGLE };
 }

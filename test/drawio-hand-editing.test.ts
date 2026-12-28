@@ -79,7 +79,7 @@ describe('the links of a hand layout in draw.io', () => {
     expect(cell('pg:label:diag').style.rotation).not.toBe('0');
   });
 
-  it('turn a label with its link where draw.io turns it to its drawn angle', async () => {
+  it('turn a label with its link', async () => {
     const { cell, input, scene } = await sheet(`${FORMS}/every-route`);
     for (const id of ['trunk', 'pg:label:diag']) {
       expect(cell(id).style.labelAutoRotate).toBe('1');
@@ -93,12 +93,12 @@ describe('the links of a hand layout in draw.io', () => {
     [diag.from, diag.to] = [diag.to, diag.from];
     const layout = readFileSync(`${FORMS}/every-route.layout.yaml`, 'utf8').replace('diag: S W direct', 'diag: W S direct');
     expect((await sheet('', back, layout)).cell('pg:label:diag').style.labelAutoRotate).toBe('1');
-    // The drawing reads a vertical link from the bottom to the top. draw.io does so only when the link goes up.
+    // A vertical link, up and down. `rotation` is the drawn angle, from the bottom to the top.
     const vertical = (from: string, to: string, sides: string) => sheet('', parseInput(`portograph: 3\ngroups: {g: {}}\nnodes: {a: {group: g}, b: {group: g}}\nlinks: [{from: ${from}, to: ${to}, id: w, label: 10G}]\n`),
       `layout: 1\nnodes:\n  a: 1 1\n  b: 3 1\nlinks:\n  w: ${sides} direct\n`);
-    for (const [link, key] of [[await vertical('b', 'a', 'N S'), '1'], [await vertical('a', 'b', 'S N'), undefined]] as const) {
+    for (const link of [await vertical('b', 'a', 'N S'), await vertical('a', 'b', 'S N')]) {
       const { style } = link.cell('pg:label:w');
-      expect([style.rotation, style.labelAutoRotate]).toEqual(['-90', key]);
+      expect([style.rotation, style.labelAutoRotate]).toEqual(['-90', '1']);
     }
   });
 });

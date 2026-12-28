@@ -200,7 +200,7 @@ export function renderDrawio(input: InputDocument, geometry: Geometry, routes?: 
       element('mxGeometry', { x: relative, y: 0, relative: 1, as: 'geometry' }, waypoints)));
     if (link.labelBox && rotated) {
       const box = link.labelBox;
-      // A turned label is a cell on the link. `labelAutoRotate` turns it with the link; older versions of draw.io read `rotation`.
+      // A turned label is a cell on the link. `labelAutoRotate` turns it with the link. `rotation` is the drawn angle, for older versions of draw.io.
       cells.push(object(`pg:label:${link.id}`, link.link.label!, linkLabelBinding(identity.id), { vertex: 1, parent: link.id, connectable: 0,
         style: style({ ...font, fontSize: RENDER_FONTS.link.fontSize, shape: 'label', fillColor: 'none', strokeColor: 'none',
           fontColor: PAINT.link.label, labelBackgroundColor: PAINT.background, rotation: rotated, ...turning, align: 'center', verticalAlign: 'middle' }) },

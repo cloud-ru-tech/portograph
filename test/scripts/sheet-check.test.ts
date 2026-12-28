@@ -624,7 +624,8 @@ describe('the lines and labels of a draw.io file', () => {
     expect(drawioProblems(doc, parent('pg-linkLabel~a-&gt;b'), drawing)).toContain('cell pg-link~a->b is not under the root cell: its parent is pg-linkLabel~a->b');
     const moved = xml.replace(/(id="pg-linkLabel~a-&gt;b"[^]*?<mxGeometry x=")[^"]*"/, '$10.9"');
     expect(moved).not.toBe(xml);
-    expect(drawioProblems(doc, moved, drawing)).toEqual([`the label of ${link} has another place in draw.io than in the drawing`]);
+    // The other place is on a level run, so draw.io also turns the label another way.
+    expect(drawioProblems(doc, moved, drawing).sort()).toEqual(['angle', 'place'].map(what => `the label of ${link} has another ${what} in draw.io than in the drawing`));
   });
 
   it('names a lost corner', async () => {
@@ -656,10 +657,20 @@ describe('the lines and labels of a draw.io file', () => {
     const y = Number(chip.match(/ y="([^"]*)" width/)![1]), other = chip.replace(` y="${y}" width`, ` y="${-y}" width`);
     expect(Math.abs(y)).toBeGreaterThan(5);
     expect(drawioProblems(doc, xml.replace(chip, other), drawing)).toEqual([`the label of ${link} has another place in draw.io than in the drawing`]);
-    // The run goes straight down: draw.io would turn the label upside down against the drawing.
-    expect(chip).not.toContain('labelAutoRotate');
-    expect(drawioProblems(doc, xml.replace(chip, chip.replace('rotation=-90;', 'rotation=-90;labelAutoRotate=1;')), drawing)).toEqual([`the label of ${link} has another angle in draw.io than in the drawing`]);
-    expect(drawioProblems(doc, xml.replace(chip, chip.replace('rotation=-90;', 'rotation=-80;')), drawing)).toEqual([`the label of ${link} has another angle in draw.io than in the drawing`]);
+    // The run goes straight down: draw.io reads the label half a turn from the drawing, and only the key can do that.
+    const angle = `the label of ${link} has another angle in draw.io than in the drawing`, fixed = `the label of ${link} does not turn with its link in draw.io`;
+    const styled = (style: string) => {
+      const wrong = chip.replace('rotation=-90;labelAutoRotate=1;', style);
+      expect(wrong).not.toBe(chip);
+      return drawioProblems(doc, xml.replace(chip, wrong), drawing);
+    };
+    expect(styled('rotation=-90;')).toEqual([fixed]);
+    expect(styled('rotation=90;').sort()).toEqual([fixed, angle].sort());
+    expect(styled('rotation=-80;').sort()).toEqual([fixed, angle].sort());
+    // On a run straight up the half turn is wrong: the same file, checked against the drawing with its line reversed.
+    const up = structuredClone(drawing), wire = up.links[0]!;
+    [wire.from, wire.to] = [wire.to, wire.from]; wire.points.reverse(); wire.labelSegment = wire.points.length - 2 - wire.labelSegment!;
+    expect(drawioProblems(doc, xml, up)).toContain(angle);
   });
 
   it('follows a line in the order of travel, and lets a straight run have more points', async () => {

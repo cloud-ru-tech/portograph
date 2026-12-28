@@ -171,9 +171,10 @@ layout gave no place has `label=""`, and its text is in the `tooltip` of the lin
 
 The `mxGeometry` of a label has its place along the line in `x` (-1 to 1) and its distance from the line in `y`, in px at right angles
 to the run, positive on the left of the way from the source to the target. The `offset` holds only what these two cannot say, and minus
-half the size of a child. A label has `labelAutoRotate=1` when draw.io then gives it the angle of the drawing: draw.io turns it with its
-link. The other labels have no such key and keep their angle: level text beside a vertical or slanted run, and a label on a run straight
-down, which draw.io would read from the top to the bottom. `rotation` on a child is for versions of draw.io that do not know the key.
+half the size of a child. A label has `labelAutoRotate=1` when its text lies along its run in the drawing: each turned label, and level text
+on a level run. draw.io turns it with its link. Level text beside a vertical or slanted run has no such key and keeps its angle.
+Known difference: draw.io reads a label on a run straight down from the top to the bottom, and SVG and PNG read it from the bottom to the
+top. Its place is the same. `rotation` on a child is the angle of the drawing, for versions of draw.io that do not know the key.
 
 The labels are plain text: the style has `html=0`, and a label of more than one line has its
 lines one newline (`&#10;`) apart. The export does not set `placeholders`, so draw.io
