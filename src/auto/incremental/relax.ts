@@ -7,8 +7,12 @@ import type { Drawing, Network, Rect } from '../types.js';
 
 /** What may move at level 2. `released` nodes give up their place; the others give `give` (R-e of the design). `firm`: at
  * level 1, no standing box even grows. `anywhere`: at level 1 and for a clear gain after it, an object without a place beside
- * the others takes any free room of its frame. */
-export interface Relax { released: ReadonlySet<string>; give?: Give; firm?: boolean; anywhere?: boolean }
+ * the others takes any free room of its frame. `order`: in which order the nodes that grow take
+ * their size. */
+export interface Relax { released: ReadonlySet<string>; give?: Give; firm?: boolean; anywhere?: boolean; order?: Order }
+/** `rows`: the nodes that a required relation joins first, as `fittingOrder` says. `plain`: the order of the network. Only the check of the
+ * edit corpus uses the plain ones, so that it does not share a blind spot with the search. */
+export type Order = 'rows' | 'rows back' | 'plain' | 'plain back';
 
 /** The standing nodes that a level 2 drawing may move by name: at most so many ends of the edit, and so many of their
  * neighbours, the nearest first. */

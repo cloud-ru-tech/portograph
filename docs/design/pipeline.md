@@ -1232,9 +1232,11 @@ better drawing. When the first drawing fails, each step (growth, place, seat, re
 `mend.ts` corrects them together: faults that share no choice each walk through their own changes, one drawing tries the next
 change of all of them, and a change that removes its fault stays. The number of complete drawings has a fixed bound (R4). Level 1
 keeps each old node. A box grows on the sides without linked ports (`growths`); a port that gets its first link holds no side
-and takes its seat after that. A list of growths, seats or label gaps starts with the
-choices that break no required relation, and some of the others stay behind them: such a choice can hold the relation after another
-box grows too (`eligible`). A place must meet the required relations before the list of places is cut (`spotsFor`). When an object of the edit has no place
+and takes its seat after that. Objects take their size, place and seat one after
+the other, so a list of choices has one cut (`eligible`): it starts with the choices that break no required relation, and one choice for each
+different shift of a box, or for each side of a port, stays behind them, since a later object can need it. Of the boxes that a required
+relation joins, the one that must go farthest grows first, and the others of its row follow it to its height (`fittingOrder`). When level 1
+has no drawing then, it looks once more in the reverse order. A relation counts with the objects and port seats that have a place (`violation`). A place must meet the required relations before the list of places is cut (`spotsFor`). When an object of the edit has no place
 beside the others that meets every condition, one more search of level 1 looks at all
 free room of its frame (`anywhere`). The result is that drawing, or one of level 2 that moves less and leaves alone all that the author
 did not change (`leavesAlone`), and keeps the preferred relations of the first one. When level 1 has no

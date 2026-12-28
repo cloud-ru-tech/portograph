@@ -5,7 +5,7 @@
  * Checks, by the name in the column `checks`:
  *   removal     After a pure removal every node, frame and port that stays keeps its place and size, unless no such drawing is valid, not
  *               with a longer search either.
- *   need        A result at level 2 without a gain has no valid drawing at level 1, not with a longer search either. Or it has less motion
+ *   need        A result at level 2 without a gain has no valid drawing at level 1, not with a longer search in other orders either. Or it has less motion
  *               than that one and leaves alone all that the edit did not change (`leavesAlone`).
  *   links       The added and removed links of the report are the ones of the edit.
  *   preference  Each preferred relation that the drawing at level 1 keeps holds in a result at level 2, with a gain or without one.
@@ -18,6 +18,8 @@
 
 /** How much more work than an ordinary search the search of `need` can use. */
 const LONGER = 4;
+/** The orders for the search of `need`: the ones of the layout, and two that the layout does not use. */
+const ORDERS = [undefined, 'plain', 'plain back'];
 /** The price of a moved node beside its way, in px (`NODE_WAY` of the engine). */
 const NODE_WAY = 40;
 /** Two places nearer than this, in px, are one: the roundoff of a centre. */
@@ -215,8 +217,8 @@ function reportProblems(edit) {
 }
 
 /**
- * The broken rules of one incremental result, `{ check: [problem, ...] }`. `levelOne(more, firm)` gives the drawing of level 1 from a search with
- * `more` times the work, or undefined. With `firm` no standing box grows in it.
+ * The broken rules of one incremental result, `{ check: [problem, ...] }`. `levelOne(more, firm, order)` gives the drawing of level 1 from a search with
+ * `more` times the work, or undefined. With `firm` no standing box grows in it. `order`: the order in which the nodes that grow take their size.
  */
 export function editProblems(api, edit, levelOne) {
   const { doc, next, origin, report, old, drawing } = edit, found = {};
@@ -231,7 +233,7 @@ export function editProblems(api, edit, levelOne) {
       ...drawing.pins.filter((p) => p.kind === 'named' && had.get(name(p)) === has.get(name(p)) && !still(p, pins.get(p.id))).map((p) => `port ${p.id} moved`)];
     if (report.gain || (moved.length > 0 && levelOne(LONGER, true))) add('removal', moved);
   }
-  const first = report.level === 2 && !report.gain ? levelOne(LONGER) : undefined;
+  const first = report.level === 2 && !report.gain ? ORDERS.reduce((found, order) => found ?? levelOne(LONGER, false, order), undefined) : undefined;
   if (first && !(motionOf(old, drawing) < motionOf(old, first) && leavesAlone(edit))) add('need', ['a longer search finds a valid drawing at level 1']);
   add('links', linkProblems(edit));
   if (report.level === 2 && next.placement?.some((relation) => relation.strength === 'preferred')) {

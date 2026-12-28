@@ -91,10 +91,15 @@ export function stretch(stage: Stage, body: Body, by: Partial<Record<Face, numbe
  * its linked ports count more. When others move, all motion counts. */
 export const pushOf = (others: Motion, grown: Motion) => others.nodes ? effort({ nodes: others.nodes + grown.nodes, way: others.way + grown.way }) : 0;
 
-/** The first missed requirement between the items that have a place. A statement on an item without one is not judged. */
-export function violation(stage: Stage): string | undefined {
-  const { net, bodies, pins } = stage;
-  return net.relations && placementErrors(net.relations, { items: [...bodies.values()], pins: [...pins.values()] }).find(isViolation);
+/** The first missed requirement between the items that have a place. A row counts with those, and an `above` statement only when each
+ * of its items has one. `open`: the boxes that do not have their final size yet, and whether they get higher. A row counts without
+ * them, since they can follow it. An `above` statement counts with the ones that keep their height. */
+export function violation({ net: { relations }, bodies, pins }: Stage, open?: ReadonlyMap<string, boolean>): string | undefined {
+  if (!relations) return;
+  // The end of a new link has its seat last. Until then its node counts without it.
+  const measured = relations.measured.map(m => ({ ...m, pins: m.pins.filter(id => pins.has(id)) }));
+  const requirements = relations.requirements.map(r => ({ ...r, ids: r.operator === 'sameRow' ? r.ids.filter(id => bodies.has(id) && !open?.has(id)) : r.ids })).filter(r => r.ids.length > 1);
+  return placementErrors({ ...relations, measured, requirements }, { items: [...bodies.values()].filter(b => !open?.get(b.id)), pins: [...pins.values()] }).find(isViolation);
 }
 
 /** Each requirement that the boxes break, with its items. */
@@ -103,15 +108,23 @@ export function violations({ net, bodies, pins }: Stage): { ids: readonly string
   return relations?.requirements.flatMap(r => { const error = placementErrors({ ...relations, requirements: [r] }, scene).find(isViolation); return error ? [{ ids: r.ids, error }] : []; }) ?? [];
 }
 
-/** The choices that break a relation now and stay in each list at least. */
-const LATER = 2;
-/** `list` for the search, the best first: at most `limit` choices that break no required relation, then the others of its first
- * `limit` choices and at least `LATER` of them. A choice that breaks a relation can hold it after another box of the relation
- * grows or moves too, so the relation gives the order here and refuses nothing. The final drawing has the full check. */
-export function eligible<T extends Change>(stage: Stage, list: readonly T[], limit: number, done: (change: T) => Change = change => change): readonly T[] {
-  if (!stage.net.relations?.requirements.length || list.length < 2) return list.slice(0, limit);
-  const good = new Set(list.filter(change => !violation(apply(stage, done(change))))), others = list.filter(change => !good.has(change));
-  return [...[...good].slice(0, limit), ...others.filter((change, i) => i < LATER || list.indexOf(change) < limit)];
+/** The heights of the objects that a relation measures. Two choices with the same heights keep the same relations. */
+const heights = (stage: Stage) => [(stage.net.relations?.measured ?? []).flatMap(({ id }) => { const b = stage.bodies.get(id); return b ? [b.y + b.h / 2, outline(stage, b).y, bottom(outline(stage, b))] : []; }).join()];
+/** The one cut of a list of choices for the search. The choices that break no required relation come first. A choice that breaks
+ * one can hold it after another box of the relation grows or moves too, so the relation gives the order and refuses nothing.
+ *
+ * Objects take their choices one after the other, and one of them can need a choice that looks poor before the others have
+ * theirs. So these stay: the first `limit` ones that hold the relations, the first `limit` ones of the list, and the first one
+ * with each key (`keys`). `done` is the complete change of a choice. `open`: as in `violation`. The final drawing has the full check. */
+export function eligible<T extends Change>(stage: Stage, list: readonly T[], limit: number, { done = change => change, open, keys }: { done?: (change: T) => Change; open?: ReadonlyMap<string, boolean>; keys?: (change: T) => string[] } = {}): T[] {
+  const related = !!stage.net.relations?.requirements.length && list.length > 1, after = related ? new Map(list.map(change => [change, apply(stage, done(change))])) : undefined;
+  const good = after ? list.filter(change => !violation(after.get(change)!, open)) : list, holds = new Set(good), first = new Set([...list.slice(0, limit), ...good.slice(0, limit)]), seen = new Set<string>();
+  return [...good, ...list.filter(change => !holds.has(change))].filter(change => {
+    const own = keys?.(change) ?? (after ? heights(after.get(change)!) : []), fresh = own.some(key => !seen.has(key));
+    if (!first.has(change) && !fresh) return false;
+    for (const key of own) seen.add(key);
+    return true;
+  });
 }
 
 /** The parts of a growth that the left or the upper side takes, the best first. Two equal parts keep the centre. */
@@ -120,12 +133,17 @@ const SHARES = [0.5, 1, 0, 0.75, 0.25];
 /** The ways to make `body` larger by `wide` and `high` px, the best first, or the reason why there is none. This is the one
  * rule for a node and a frame, whatever makes them grow: a side with a linked port stays, and no neighbour moves. With
  * `give`, less motion of the others comes first, then linked ports that stay, then the old centre.
- * `room` makes the room round the grown box. `centre`: only the growth that keeps the centre (I4 of the design). */
-export function growths(stage: Stage, body: Body, { wide, high }: { wide: number; high: number }, room: (next: Stage, grown: Body) => Change | string, centre = false): Change[] | string {
+ * `room` makes the room round the grown box. `centre`: only the growth that keeps the centre (I4 of the design). `level`: a
+ * height for the new centre that a relation asks for. */
+export function growths(stage: Stage, body: Body, { wide, high }: { wide: number; high: number }, room: (next: Stage, grown: Body) => Change | string, centre = false, level?: number): Change[] | string {
   const parts = (n: number) => (n ? centre ? [0.5] : SHARES : [0]).map(part => { const low = Math.ceil(part * n); return [low, n - low] as const; });
   // A bus has its title at its left end, so it grows to the right.
   const across = body.mesh && !centre ? [[0, wide] as const] : parts(wide);
-  return sides(stage, body, across.flatMap(([W, E]) => parts(high).map(([N, S]) => ({ N, S, W, E }))), room);
+  const upright = parts(high), off = level === undefined ? 0 : level - body.y - body.h / 2;
+  // A growth that is too small for that height is as large as it must be, so the box still holds its old place.
+  const least = Math.max(high, 2 * Math.abs(off));
+  if (!centre && off && !upright.some(([N, S]) => Math.abs((S - N) / 2 - off) < eps)) upright.push([least / 2 - off, least / 2 + off]);
+  return sides(stage, body, across.flatMap(([W, E]) => upright.map(([N, S]) => ({ N, S, W, E }))), room);
 }
 /** The same for given moves of the sides. */
 export function sides(stage: Stage, body: Body, moves: readonly Partial<Record<Face, number>>[], room: (next: Stage, grown: Body) => Change | string): Change[] | string {

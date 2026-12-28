@@ -4,9 +4,9 @@ import { expand, overlaps } from '../routing/labels.js';
 import { centredPoints, takesOuterEnd } from '../terminal.js';
 import { PAD } from '../grid/layout.js';
 import { eps } from '../box.js';
-import { apply, bottom, eligible, GAPS, growths, hold, hull, meets, membersOf, merge, nameClear, nameShortage, outline, pinsOf, right, rooms, sides, stretch, type Change, type Stage } from './stage.js';
+import { apply, bottom, eligible, GAPS, growths, hold, hull, meets, membersOf, merge, nameClear, nameShortage, outline, pinsOf, right, rooms, sides, stretch, violation, type Change, type Stage } from './stage.js';
 import type { Match } from './match.js';
-import type { Relax } from './relax.js';
+import type { Order, Relax } from './relax.js';
 import type { LinkCause, PortCause } from './report.js';
 import type { Body, Drawing, Item, Network, Pin, Rect, Terminal, Wire } from '../types.js';
 
@@ -19,6 +19,8 @@ export interface Kept {
   ports: Map<string, PortCause>;
   /** The boxes that can grow in more than one way, with the number of the ways. */
   growths: Map<string, number>;
+  /** How many boxes need another size. With two or more of them the order in which they take it can matter. */
+  grow: number;
   /** The boxes whose new content no place could satisfy. */
   refused: { id: string; error: string }[];
 }
@@ -86,11 +88,11 @@ function frameTitles(stage: Stage, frame: Body, links: readonly Wire[], was: Rec
 /** The ways to grow one box that the search compares in whole drawings. */
 const GROWTHS = 5;
 
-/** The ways to grow a box that stands until it holds its new content, or the reason why there is none. */
-function fitted(stage: Stage, body: Body, links: readonly Wire[]): Change[] | string {
+/** All ways to grow a box that stands until it holds its new content, or the reason why there is none. `level`: as in `growths`. */
+function fitted(stage: Stage, body: Body, links: readonly Wire[], level?: number): Change[] | string {
   const own = pinsOf(stage, body.id), was = outline(stage, body), node = body.kind === 'node';
   const { wide, high } = node ? nameShortage(body, own) : { wide: Math.max(0, Math.ceil((body.title.w + 12 - body.w) / 2)), high: 0 };
-  const grown = !wide && !high ? [{ bodies: [body], pins: [] }] : growths(stage, body, { wide: 2 * wide, high: 2 * high }, (next, b) => around(next, b.parent, outline(next, b), b.id, was));
+  const grown = !wide && !high ? [{ bodies: [body], pins: [] }] : growths(stage, body, { wide: 2 * wide, high: 2 * high }, (next, b) => around(next, b.parent, outline(next, b), b.id, was), false, level);
   if (typeof grown === 'string') return `The content of ${body.kind} ${body.id} no longer fits its box, and the box cannot grow: ${grown}`;
   const found = grown.flatMap(change => {
     const next = apply(stage, change), b = next.bodies.get(body.id)!;
@@ -100,11 +102,22 @@ function fitted(stage: Stage, body: Body, links: readonly Wire[]): Change[] | st
     const middle = wide ? { ...b, titleBox: { ...b.titleBox, x: b.x + (b.w - b.titleBox.w) / 2 } } : b;
     return frameTitles(next, middle, links, was).map(title => merge(change, title));
   });
-  return found.length ? [...eligible(stage, found, GROWTHS)] : `The title of group ${body.id} has no free place`;
+  return found.length ? found : `The title of group ${body.id} has no free place`;
 }
+/** The order in which the boxes of `items` take their size, the outer ones first. When a required relation joins nodes that grow,
+ * the frames come first, then those nodes, and of them the one whose centre must go farthest (`shift`): another box of its row can
+ * follow it with a larger growth, and it cannot follow them. */
+function fittingOrder(net: Network, items: readonly Item[], order: Order, shift: (id: string) => number): string[] {
+  const nodes = items.filter(b => b.kind === 'node').map(b => b.id), rows = (net.relations?.requirements ?? []).map(r => nodes.filter(id => r.ids.includes(id))).filter(ids => ids.length > 1);
+  if (!rows.length && order === 'rows') return items.map(b => b.id);
+  const way = new Map(nodes.filter(id => rows.some(ids => ids.includes(id))).map(id => [id, shift(id)]));
+  const sorted = order.startsWith('plain') ? nodes : [...[...way.keys()].sort((a, b) => way.get(b)! - way.get(a)!), ...nodes.filter(id => !way.has(id))];
+  return [...items.filter(b => b.kind !== 'node').map(b => b.id), ...(order.endsWith('back') ? sorted.reverse() : sorted)];
+}
+
 /** The standing part of `old`. An item in `released` gives up its place, with everything in it. `give` is the freedom of
  * the others (level 2), `firm` the lack of any (after a removal). `pick` chooses one of the ways to grow a box. */
-export function keepPrevious(net: Network, old: Drawing, match: Match, { released, give, firm }: Relax, pick: (id: string) => number = () => 0): Kept {
+export function keepPrevious(net: Network, old: Drawing, match: Match, { released, give, firm, order = 'rows' }: Relax, pick: (id: string) => number = () => 0): Kept {
   const refused: Kept['refused'] = [], growable = new Map<string, number>(), loose: Kept['loose'] = [], links = new Map<string, LinkCause>(), ports = new Map<string, PortCause>();
   let stage: Stage = { net, bodies: new Map(), pins: new Map(), wires: [], ...(give ? { give } : {}), ...(firm ? { firm } : {}) };
   const parentOf = new Map(net.items.map(b => [b.id, b.parent]));
@@ -149,23 +162,42 @@ export function keepPrevious(net: Network, old: Drawing, match: Match, { release
     else if (grown.bodies.length) { stage = apply(stage, grown); }
   }
 
-  // A box whose content no longer fits grows (`growths`).
+  // A box whose content no longer fits grows (`growths`). The old box first: the name stays where it was, or it moves between the ports.
+  const open = new Map<string, boolean>(), without = (id: string) => new Map([...open].filter(([other]) => other !== id));
   for (const item of items) {
     const body = stage.bodies.get(item.id), was = match.bodies.get(item.id);
     if (!body || !was) continue;
     // A longer port name can meet the name of the node too.
     const own = pinsOf(stage, body.id), node = body.kind === 'node', met = node && own.some(p => p.kind === 'named' && overlaps(p, body.titleBox));
     if (!met && was.title.w === body.title.w && was.title.h === body.title.h) continue;
-    // The old box first: the name stays where it was, or it moves between the ports.
     const place = node ? [body.titleBox, seatedName(body, own)].find(r => nameClear(body, r, own)) : undefined;
-    if (place) { stage = apply(stage, { bodies: [{ ...body, titleBox: place }], pins: [] }); continue; }
+    if (place) stage = apply(stage, { bodies: [{ ...body, titleBox: place }], pins: [] }); else open.set(item.id, !node || nameShortage(body, own).high > 0);
+  }
+  /** The ways to grow one box, now that the boxes out of `open` have their size. */
+  const waysOf = (id: string) => {
+    const body = stage.bodies.get(id)!, row = net.relations?.requirements.find(r => r.operator === 'sameRow' && r.ids.includes(id))?.ids.find(other => other !== id && !open.has(other) && stage.bodies.has(other));
     // With room for a spare port where it stood too: when the box is full, no other side can have it.
-    const mine = [...spares.values()].filter(p => p.owner === item.id), plain = fitted(stage, body, old.links), roomy = mine.length ? fitted(apply(stage, { bodies: [], pins: mine }), body, old.links) : [];
-    if (typeof plain === 'string' && !(roomy.length && typeof roomy !== 'string')) { refused.push({ id: item.id, error: plain }); continue; }
-    const lists = [plain, roomy].filter(list => typeof list !== 'string'), ways = Array.from({ length: GROWTHS }, (_, i) => lists.flatMap(list => list[i] ?? [])).flat().slice(0, GROWTHS);
-    if (ways.length > 1) growable.set(item.id, ways.length);
-    const { bodies, pins } = ways[Math.min(pick(item.id), ways.length - 1)]!;
-    for (const p of pins) if (spares.has(p.id)) spares.set(p.id, p); else if (p.owner === item.id) ports.set(p.id, p.active ? 'edited' : 'grown');
+    const level = row === undefined ? undefined : center(stage.bodies.get(row)!).y, mine = [...spares.values()].filter(p => p.owner === id);
+    const plain = fitted(stage, body, old.links, level), roomy = mine.length ? fitted(apply(stage, { bodies: [], pins: mine }), body, old.links, level) : [];
+    if (typeof plain === 'string' && !(roomy.length && typeof roomy !== 'string')) return plain;
+    const lists = [plain, roomy].filter(list => typeof list !== 'string'), wide = new Set(typeof roomy === 'string' ? [] : roomy);
+    const all = Array.from({ length: Math.max(...lists.map(list => list.length)) }, (_, i) => lists.flatMap(list => list[i] ?? [])).flat();
+    // The boxes that grow after this one can need each shift of it, along each axis.
+    return eligible(stage, all, GROWTHS, { open: without(id), keys: change => { const c = center(change.bodies.find(b => b.id === id)!), kind = wide.has(change) ? 'roomy ' : ''; return [kind + 'x' + c.x, kind + 'y' + c.y]; } });
+  };
+  /** How far the centre of a box goes up or down at least, when it breaks no relation to the boxes that have their size. */
+  const leastShift = (id: string) => {
+    const ways = waysOf(id), others = without(id), at = center(stage.bodies.get(id)!).y;
+    return typeof ways === 'string' ? 1e9 : Math.min(1e9, ...ways.filter(way => !violation(apply(stage, way), others)).map(way => Math.abs(center(way.bodies.find(b => b.id === id)!).y - at)));
+  };
+  const grow = open.size;
+  for (const id of fittingOrder(net, items.filter(b => open.has(b.id)), order, leastShift)) {
+    const ways = waysOf(id);
+    open.delete(id);
+    if (typeof ways === 'string') { refused.push({ id, error: ways }); continue; }
+    if (ways.length > 1) growable.set(id, ways.length);
+    const { bodies, pins } = ways[Math.min(pick(id), ways.length - 1)]!;
+    for (const p of pins) if (spares.has(p.id)) spares.set(p.id, p); else if (p.owner === id) ports.set(p.id, p.active ? 'edited' : 'grown');
     stage = apply(stage, { bodies, pins: pins.filter(p => !spares.has(p.id)) });
   }
 
@@ -209,6 +241,6 @@ export function keepPrevious(net: Network, old: Drawing, match: Match, { release
       ...(label && was.labelSegment !== undefined ? { labelSegment: was.labelSegment } : {}), ...(was.trace !== undefined && was.primary === link.primary ? { trace: was.trace } : {}),
       ...(was.outerEnds && !centred ? { outerEnds: was.outerEnds } : {}) });
   }
-  return { stage: { ...stage, wires }, loose, links, ports, growths: growable, refused };
+  return { stage: { ...stage, wires }, loose, links, ports, growths: growable, grow, refused };
 }
 

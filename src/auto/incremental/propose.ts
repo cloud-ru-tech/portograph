@@ -31,12 +31,12 @@ const MOST = 15_000_000;
  * free port. A missing entry is 0, the best by the estimate. */
 export type Choice = ReadonlyMap<string, number>;
 /** What stands and what is open before the first choice. */
-export interface Task { net: Network; old: Drawing; match: Match; kept: Kept; units: readonly Unit[]; released: ReadonlySet<string>; anywhere: boolean; unit: number; outward: boolean;
+export interface Task { net: Network; old: Drawing; match: Match; kept: Kept; units: readonly Unit[]; released: ReadonlySet<string>; anywhere: boolean; back: boolean; unit: number; outward: boolean;
   /** The places of an object, by the choices before it: many drawings of one search differ only after them. */
   places: Map<string, Places> }
-export function taskOf(net: Network, old: Drawing, match: Match, kept: Kept, { released, anywhere = false }: Relax, unit: number, outward: boolean): Task {
+export function taskOf(net: Network, old: Drawing, match: Match, kept: Kept, { released, anywhere = false, order }: Relax, unit: number, outward: boolean): Task {
   const roots = net.items.filter(b => !kept.stage.bodies.has(b.id) && (b.parent === undefined || kept.stage.bodies.has(b.parent)));
-  return { net, old, match, kept, units: roots.map(root => unitOf(net, root)), released, anywhere, unit, outward, places: new Map() };
+  return { net, old, match, kept, units: roots.map(root => unitOf(net, root)), released, anywhere, back: !!order?.endsWith('back'), unit, outward, places: new Map() };
 }
 /** `moved`: the old nodes with another centre, and the sum of their ways in px. `pushed`: the effort of the moves (`effort`),
  * where the objects of the edit count without their way: the quality of their place comes first. A node that only grew
@@ -52,7 +52,7 @@ export const STEPS = { growth: 0, place: 1, seat: 2, relation: 3, route: 4, chec
 export interface Fault { errors: string[]; step: number; faults: ReadonlySet<string>[] }
 
 /** One complete drawing for a choice, or the reasons why there is none. */
-export function propose({ net, old, match, kept, units, released, anywhere, unit, outward, places }: Task, choice: Choice, counts: Map<string, number>, wireWork: WireWork): Drawn | Fault {
+export function propose({ net, old, match, kept, units, released, anywhere, back, unit, outward, places }: Task, choice: Choice, counts: Map<string, number>, wireWork: WireWork): Drawn | Fault {
   let stage = kept.stage;
   for (const [id, count] of kept.growths) counts.set('grow ' + id, count);
   /** The boxes beside an object that this edit places or grows. */
@@ -72,24 +72,25 @@ export function propose({ net, old, match, kept, units, released, anywhere, unit
   const left = (group: string | undefined) => old.items.filter(b => b.kind !== 'mesh' && b.parent === group && kept.stage.bodies.get(b.id)?.parent !== group).map(center);
   const waiting = [...units], spots = new Map<string, ReturnType<typeof center>>();
   let before = '';
-  const variants = [[0, outward], [1, outward], [0, !outward]] as const, variantOf = (u: Unit) => picked('variant ' + u.root.id, variants)!;
+  const variants = [[0, outward], [1, outward], [0, !outward]] as const, variantOf = new Map<string, typeof variants[number]>();
   while (waiting.length) {
-    // The object with the most links to standing objects first. Ties go by the order of the network, which is by id.
-    const next = waiting.reduce((a, b) => farOf(b).length > farOf(a).length ? b : a), id = next.root.id, far = farOf(next);
+    // The object with the most links to standing objects first. Ties go by the order of the network, which is by id. In the reverse
+    // order (`back`) the last of them comes first: a relation can hold it to another new object that must follow it.
+    const next = waiting.reduce((a, b) => (back ? farOf(b).length <= farOf(a).length : farOf(b).length > farOf(a).length) ? b : a), id = next.root.id, far = farOf(next);
     waiting.splice(waiting.indexOf(next), 1);
     const was = released.has(id) ? old.items.find(b => b.id === id) : undefined;
     const here = stage, seatAt = (spot: Spot, [variant, turned]: typeof variants[number]) => settle(moves ? apply(here, spot) : here, next, seatUnit(net, next, far, spot.at, variant, turned));
     /** Why the unit cannot stand at a place in any variant: no room for its final size, or a relation of it or of what is in it. */
-    const misfit = (spot: Spot) => {
-      const tried = variants.map(v => { const seated = seatAt(spot, v); return typeof seated === 'string' ? seated : violation(seated); });
-      return tried.every(why => why !== undefined) ? tried[0] : undefined;
-    };
+    const why = (spot: Spot, variant: typeof variants[number]) => { const seated = seatAt(spot, variant); return typeof seated === 'string' ? seated : violation(seated); };
+    const misfit = (spot: Spot) => { const tried = variants.map(v => why(spot, v)); return tried.every(text => text !== undefined) ? tried[0] : undefined; };
     const { spots: found, refused } = places.get(before) ?? places.set(before, spotsFor(stage, next, far, unit, SPOTS, outward, was && center(was), misfit, anywhere ? left(next.root.parent) : undefined)).get(before)!;
     const spot = picked('place ' + id, found);
     const where = next.root.parent === undefined ? 'on the sheet' : 'in group ' + next.root.parent;
     const none = (why: string) => { errors.push(`No free place for ${next.root.kind} ${id} ${where}: ${why}`); faults.push(new Set([id, ...beside(id)])); before += JSON.stringify([id, 'none']); };
     if (!spot) { none(refused.slice(0, 3).join(', ') || 'no candidate'); continue; }
-    const seated = seatAt(spot, variantOf(next));
+    // Only the variants that fit at this place are a question. When none fits, the first one gives the reason.
+    const fit = variants.filter(v => why(spot, v) === undefined), variant = picked('variant ' + id, fit.length ? fit : variants)!, seated = seatAt(spot, variant);
+    variantOf.set(id, variant);
     if (moves) stage = apply(stage, spot);
     if (typeof seated === 'string') { none(seated); continue; }
     stage = seated;
@@ -103,7 +104,7 @@ export function propose({ net, old, match, kept, units, released, anywhere, unit
   // Linked ports first: an idle one takes the room that stays.
   const loose = [...kept.loose].sort((a, b) => Number(b.pin.active) - Number(a.pin.active));
   for (const { pin, old: was } of loose) {
-    const body = stage.bodies.get(pin.owner)!, options = eligible(stage, seatOptions(stage, body, pin, aimsOf(pin), unit, outward, was), pin.active ? SEATS : 1, o => ({ bodies: o.bodies, pins: [...o.pins, o.seat, ...o.yielded] }));
+    const body = stage.bodies.get(pin.owner)!, options = eligible(stage, seatOptions(stage, body, pin, aimsOf(pin), unit, outward, was), pin.active ? SEATS : 1, { done: o => ({ bodies: o.bodies, pins: [...o.pins, o.seat, ...o.yielded] }), keys: o => [[o.seat.side, o.seat.textRotation, !!o.bodies.length, !!o.yielded.length].join()] });
     const option = pin.active ? picked('seat ' + pin.id, options) : options[0];
     if (!option) {
       const linked = pinsOf(stage, body.id).filter(p => p.active).map(p => p.id);
@@ -122,7 +123,7 @@ export function propose({ net, old, match, kept, units, released, anywhere, unit
   }
   // The far ends of the new objects have their final places now.
   for (const u of units) {
-    const [variant, turned] = variantOf(u), seated = settle(stage, u, seatUnit(net, u, farOf(u), moves ? center(stage.bodies.get(u.root.id)!) : spots.get(u.root.id)!, variant, turned));
+    const [variant, turned] = variantOf.get(u.root.id)!, seated = settle(stage, u, seatUnit(net, u, farOf(u), moves ? center(stage.bodies.get(u.root.id)!) : spots.get(u.root.id)!, variant, turned));
     if (typeof seated !== 'string') stage = seated;
   }
   // The last way of each link is to stay: another way can already give its label the room.

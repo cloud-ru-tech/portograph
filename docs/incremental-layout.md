@@ -57,8 +57,9 @@ stdout writes no saved layout, so set `--save-layout` to keep the chain of edits
   box that grows in the same edit.
 - A node grows when its new name, or a longer name of one of its ports, no longer fits. A frame grows when its
   longer title has no free place. Both follow one rule: the box grows on the sides without linked ports, the
-  same on both sides when it can, so that the centre stays. A linked port moves with its side, or a neighbour
-  moves, only when there is no valid drawing without that.
+  same on both sides when it can, so that the centre stays. When boxes of a required `sameRow` grow in
+  one edit, their centres stay level, so one of them can get a little higher than its name needs. A linked port
+  moves with its side, or a neighbour moves, only when there is no valid drawing without that.
 - A changed class or colour changes that object only. So does a changed label when it has room.
 - A link gets a new route when it is new, when it changed, or when a new or changed object stands on
   its old route.

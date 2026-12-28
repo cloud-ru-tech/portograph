@@ -154,13 +154,15 @@ describe('a required relation and a list that a search cuts to its best entries'
     it('when a node goes in the same edit', () => { still(redraw(next, saveAutoLayout(start, drawn(start))), next); });
     it('when a port has a link to the node below', () => { const was = sheet(0, '', `[${low}.p, c]`), now = sheet(3, '', `[${low}.p, c]`); still(redraw(now, saveAutoLayout(was, drawn(was))), now); });
   });
-  it('puts the choices that hold it first and keeps at least two of the others', () => {
+  it('puts the choices that hold it first, and keeps the first ones of both lists and one for each height', () => {
     const d = doc('nodes: {a: {}, b: {}}\nlinks: []\nplacement: [{above: [a, b]}]'), old = drawn(d), net = orderForSearch(makeNetwork(d)), stage = { net, bodies: new Map(old.items.map(b => [b.id, b])), pins: new Map(), wires: [] }, a = old.items.find(b => b.id === 'a')!;
-    // Down by 1 000 px the box is below `b`.
-    const order = (limit: number, ...ways: number[]) => eligible(stage, ways.map(way => ({ bodies: [{ ...a, y: a.y + way }], pins: [], way })), limit).map(c => c.way);
-    expect(order(4, 1000, -1, 1001, -2)).toEqual([-1, -2, 1000, 1001]);
-    expect(order(2, -1, -2, -3, 1000, 1001, 1002)).toEqual([-1, -2, 1000, 1001]);
-    expect(order(3, 1000, 1001, 1002, 1003, -1)).toEqual([-1, 1000, 1001, 1002]);
+    // Down by 1 000 px the box is below `b`. Aside it keeps its height.
+    const order = (limit: number, ...ways: [number, number][]) => eligible(stage, ways.map(([x, y]) => ({ bodies: [{ ...a, x: a.x + x, y: a.y + y }], pins: [], way: `${x},${y}` })), limit).map(c => c.way);
+    expect(order(4, [0, 1000], [0, -1], [0, 1001], [0, -2])).toEqual(['0,-1', '0,-2', '0,1000', '0,1001']);
+    expect(order(2, [0, -1], [1, -1], [2, -1], [0, -2], [0, 1000], [1, 1000])).toEqual(['0,-1', '1,-1', '0,-2', '0,1000']);
+    expect(order(1, [0, 1000], [1, 1000], [0, 0], [1, 0])).toEqual(['0,0', '0,1000']);
+    // Without a relation it is a plain cut.
+    expect(eligible({ ...stage, net: makeNetwork(doc('nodes: {a: {}, b: {}}\nlinks: []')) }, [{ bodies: [a], pins: [] }, { bodies: [], pins: [] }], 1)).toHaveLength(1);
   });
 });
 

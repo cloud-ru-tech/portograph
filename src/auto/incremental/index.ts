@@ -7,7 +7,7 @@ import { keepPrevious, type Kept } from './keep.js';
 import { matchPrevious, type Contents, type Match } from './match.js';
 import { mend, type Failed } from './mend.js';
 import { propose, taskOf, type Choice, type Drawn, type Task } from './propose.js';
-import { leavesAlone, nearby, repairs, type Relax } from './relax.js';
+import { leavesAlone, nearby, repairs, type Order, type Relax } from './relax.js';
 import { describe, IncrementalLayoutError, type IncrementalReport } from './report.js';
 import { effort } from './stage.js';
 import type { WireWork } from './wires.js';
@@ -134,16 +134,31 @@ function editOf(net: Network, old: Drawing, contents?: Contents): Edit {
   return { net, old, match: matchPrevious(net, old, contents), unit: sizeUnit(net), outward: seatedOutward(old.pins), work: { proposals: 0, refused: 0, wires: 0, scans: 0, exhausted: 0 } };
 }
 
+/** Whether the order matters in which the objects take their size or place: two boxes grow, or a required relation joins two new nodes. */
+const several = ({ net, match }: Edit, { grow }: Kept) => grow > 1 || !!net.relations?.requirements.some(r => r.ids.filter(id => !match.bodies.has(id)).length > 1);
+
 const FIRM: Relax = { released: new Set(), firm: true };
 /** The search of level 1. After a removal each box that stands keeps its size too, while a valid drawing exists so. When an
  * object of the edit has no place beside the others, it looks at all free room of its frame. */
-function atPlace(edit: Edit, proposals: number, scans: number): Found {
+function atPlace(edit: Edit, proposals: number, scans: number, order?: Order): Found {
   const firm = edit.match.edit.removal ? search(edit, FIRM, calmer(edit), proposals, scans, 2 * scans) : undefined;
   if (firm?.best) return firm;
-  const beside = search(edit, { released: new Set() }, calmer(edit), proposals, scans, 2 * scans);
-  if (beside.best || !beside.crowded) return beside;
-  const { best } = search(edit, { released: new Set(), anywhere: true }, calmer(edit), proposals, scans, 2 * scans);
-  return best ? { ...beside, best, anywhere: true } : beside;
+  const spent = edit.work.scans;
+  let first: Found | undefined, crowded = false;
+  for (const anywhere of [false, true]) {
+    if (anywhere && !crowded) break;
+    // One object can take the room or the height that a later one needs, so they take their size and place once more in the
+    // reverse order.
+    for (const turn of order ? [order] : ['rows', 'rows back'] as const) {
+      const left = 4 * scans - (edit.work.scans - spent);
+      if (first && (left <= 0 || (!order && turn === 'rows back' && !several(edit, first.kept)))) continue;
+      const found = search(edit, { released: new Set(), anywhere, order: turn }, calmer(edit), proposals, scans, Math.min(left, 2 * scans));
+      first ??= found;
+      if (found.best) return anywhere ? { ...first, best: found.best, anywhere } : found;
+      crowded ||= !!found.crowded;
+    }
+  }
+  return first!;
 }
 
 /** The drawing with the least motion: at level 1, or at the first step of level 2 that has one. An object in the free room
@@ -155,7 +170,8 @@ function standing(net: Network, old: Drawing, contents?: Contents) {
   const { best } = still, first = best && { edit, kept, base: best, level: 1 as const, reasons, anywhere };
   if (first && !anywhere) return first;
   const spent = edit.work.scans, left = () => REPAIR_SCANS - (edit.work.scans - spent);
-  for (const step of repairs(nearby(net, old, edit.match, kept))) {
+  const steps = repairs(nearby(net, old, edit.match, kept)), again: Relax[][] = !first && several(edit, kept) ? steps.map(step => step.map(relax => ({ ...relax, order: 'rows back' }))) : [];
+  for (const step of [...steps, ...again]) {
     const found = step.flatMap(relax => edit.work.scans < LAST_SCANS ? search(edit, relax, calmer(edit), PROPOSALS, left()) : []), better = calmer(edit);
     const valid = best ? found.flatMap(f => f.trials).filter(d => effort(d.moved) < effort(best.moved) && leavesAlone(edit.match, d.drawing) && keepsPreferences(net, best.drawing, d.drawing)) : found.flatMap(f => f.best ?? []);
     const base = valid.reduce<Drawn | undefined>((a, b) => a && !better(b, a) ? a : b, undefined);
@@ -203,10 +219,10 @@ export function compareLimits(net: Network, old: Drawing, limits: readonly GainL
 }
 
 /** The drawing of level 1 alone, from a search with `more` times the work: the edit corpus uses it to check that no node
- * moved without need. `firm`: only a drawing where no standing box grows. */
-export function levelOne(net: Network, old: Drawing, contents: Contents, more = 1, firm = false): Drawing | undefined {
+ * moved without need. `firm`: only a drawing where no standing box grows. `order`: only with the nodes that grow in this order. */
+export function levelOne(net: Network, old: Drawing, contents: Contents, more = 1, firm = false, order?: Order): Drawing | undefined {
   const edit = editOf(net, old, contents);
-  return (firm ? search(edit, FIRM, calmer(edit), more * PROPOSALS, more * SCANS) : atPlace(edit, more * PROPOSALS, more * SCANS)).best?.drawing;
+  return (firm ? search(edit, FIRM, calmer(edit), more * PROPOSALS, more * SCANS) : atPlace(edit, more * PROPOSALS, more * SCANS, order)).best?.drawing;
 }
 
 const IDLE = { proposals: 0, refused: 0, wires: 0, scans: 0, exhausted: 0 };

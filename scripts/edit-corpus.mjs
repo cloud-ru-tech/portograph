@@ -65,7 +65,7 @@ const inner = isSheetWorker ? await openInner() : undefined;
 /** The broken rules of one result (`editProblems`), in the form of the problems of `measureLayout`. */
 function brokenRules(api, doc, next, saved, ids, origin, search) {
   const old = api.restoreAutoLayout(doc, saved), nextIds = api.linkIds(next), written = (d, names) => new Map(d.links.map((link, i) => [names[i], JSON.stringify(inner.linkContent(link))]));
-  const levelOne = (more, firm) => inner.levelOne(inner.orderForSearch(api.makeNetwork(next)), old, { now: written(next, nextIds), was: written(doc, ids) }, more, firm);
+  const levelOne = (more, firm, order) => inner.levelOne(inner.orderForSearch(api.makeNetwork(next)), old, { now: written(next, nextIds), was: written(doc, ids) }, more, firm, order);
   return editProblems(api, { doc, next, ids, nextIds, origin, report: search.incremental, old, drawing: search.recommended.drawing }, levelOne);
 }
 

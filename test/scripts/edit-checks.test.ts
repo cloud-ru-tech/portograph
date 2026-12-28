@@ -10,7 +10,7 @@ function edit(text: string, origin: number[], from = base) {
   return structuredClone({ doc, next, ids: linkIds(doc), nextIds: linkIds(next), origin, report: search.incremental!, old: restoreAutoLayout(doc, saved), drawing: search.recommended.drawing });
 }
 const removal = () => edit(base.replace(', [b, c]', ''), [0]), addition = () => edit(base.replace('[b, c]', '[b, c], [a.p, c]'), [0, 1, -1]);
-const checks = (e: ReturnType<typeof edit>, levelOne: (more: number, firm?: boolean) => Drawing | undefined = () => undefined) => Object.keys(editProblems({ placementReport }, e, levelOne));
+const checks = (e: ReturnType<typeof edit>, levelOne: (more: number, firm?: boolean, order?: string) => Drawing | undefined = () => undefined) => Object.keys(editProblems({ placementReport }, e, levelOne));
 
 describe('the rules of the edit corpus', () => {
   it('hold for a removal and for a new link', () => {
@@ -28,6 +28,8 @@ describe('the rules of the edit corpus', () => {
     const e = addition();
     e.report.level = 2;
     expect(checks(e, () => e.drawing)).toEqual(['need']);
+    // An order of the growing nodes that the layout does not use proves it too.
+    for (const only of ['plain', 'plain back']) expect(checks(e, (_more, _firm, order) => order === only ? e.drawing : undefined)).toEqual(['need']);
     expect(checks(e)).toEqual([]);
   });
   it('permit a level 2 with less motion that leaves alone all that the edit did not change', () => {

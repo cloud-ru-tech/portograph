@@ -1,14 +1,14 @@
 /**
  * Seeded edits of a topology for the edit corpus (`edit-corpus.mjs`): each one is a small change that a person makes to a map. An edit is a
  * function of the sheet and of its name only, so two runs and two builds measure the same edits. Only
- * `replace-related`, `rename-pair` and `rename-three` read the drawing too.
+ * `replace-related` and the kinds `rename-pair` and `rename-three` read the drawing too.
  */
 import { createHash } from 'node:crypto';
 
 /** The kinds of a single edit, in report order. */
 const SINGLES = ['add-leaf-1', 'add-leaf-2', 'remove-leaf', 'remove-hub', 'add-link', 'remove-link',
   'add-group', 'add-duo', 'regroup', 'rename-short', 'rename-long', 'reverse-link', 'remove-parallel', 'label-link', 'rename-group', 'rename-port',
-  'replace-leaf', 'nest-group', 'swap-parallel', 'remove-port', 'replace-related', 'rename-pair', 'rename-three'];
+  'replace-leaf', 'nest-group', 'swap-parallel', 'remove-port', 'replace-related', 'rename-pair', 'rename-three', 'rename-pair-wide', 'rename-three-wide'];
 /** The kinds that join some of the single edits of the same sheet in one edit, with the number of them. */
 export const JOINS = { 'join-2a': 2, 'join-2b': 2, 'join-3': 3, 'join-4': 4 };
 /** The kinds of edit, in report order. */
@@ -272,9 +272,10 @@ function changed(doc, kind, seed, ids, drawing) {
     doc.placement = [...(doc.placement ?? []), { above }];
     return { doc, target: `${id} for ${above.join(' above ')}` };
   }
-  if (kind === 'rename-pair' || kind === 'rename-three') {
+  if (kind.startsWith('rename-pair') || kind.startsWith('rename-three')) {
     // Two nodes get longer names with more lines, and a required relation that the drawing meets already holds them together. With a third
     // node, one of the two has a neighbour on the other side of it, held by a second relation, so that both boxes must grow the same way.
+    // In the kinds `-wide` one name gets a longer first line too, so that box grows along both axes and the other one along its height only.
     if (!drawing) return undefined;
     const at = extentsOf(drawing), middle = new Map(drawing.items.map((b) => [b.id, b.y + b.h / 2])), nearest = (list) => list.sort(([p], [q]) => p - q)[0]?.[1];
     const below = (id, not) => nearest(nodes.flatMap((name) => (name !== id && name !== not && at.get(name)[0] >= at.get(id)[1] ? [[at.get(name)[0] - at.get(id)[1], name]] : [])));
@@ -283,12 +284,13 @@ function changed(doc, kind, seed, ids, drawing) {
     const pairs = [...nodes.flatMap((a, i) => nodes.slice(i + 1).flatMap((b) => (Math.abs(middle.get(a) - middle.get(b)) < 0.01 ? [{ sameRow: [a, b] }] : []))), ...nodes.flatMap((a) => above(a, below(a)))];
     const plans = pairs.flatMap((pair) => {
       const [a, b] = pair.sameRow ?? pair.above;
-      if (kind === 'rename-pair') return [[pair]];
+      if (kind.startsWith('rename-pair')) return [[pair]];
       return (pair.sameRow ? [above(a, below(a, b)), above(b, below(b, a)), above(over(a, b), a), above(over(b, a), b)] : [above(b, below(b, a)), above(over(a, b), a)]).flatMap((third) => (third.length > 0 ? [[pair, ...third]] : []));
     }).filter((plan) => !plan.some((relation) => doc.placement?.some((had) => had.strength === 'preferred' && key(had) === key(relation))));
     if (plans.length === 0) return undefined;
     const plan = pick(random, plans), two = plan[0].sameRow ?? plan[0].above;
-    for (const id of two) doc.nodes[id].label = `${typeof doc.nodes[id].label === 'string' ? doc.nodes[id].label : id}\nand more\nand more`;
+    const wide = kind.endsWith('-wide') ? pick(random, two) : undefined, name = (id) => (typeof doc.nodes[id].label === 'string' ? doc.nodes[id].label : id);
+    for (const id of two) doc.nodes[id].label = wide === undefined ? `${name(id)}\nand more\nand more` : id === wide ? `${name(id)} at Willow Bay\n2\n3` : `${name(id)}\n2\n3`;
     const added = plan.filter((relation) => !doc.placement?.some((had) => key(had) === key(relation)));
     if (added.length > 0) doc.placement = [...(doc.placement ?? []), ...added];
     return { doc, target: `${two.join(' and ')} with ${plan.map((relation) => (relation.above ? relation.above.join(' above ') : `${relation.sameRow.join(' beside ')}`)).join(', ')}` };
