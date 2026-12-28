@@ -173,7 +173,8 @@ The `mxGeometry` of a label has its place along the line in `x` (-1 to 1) and it
 to the run, positive on the left of the way from the source to the target. The `offset` holds only what these two cannot say, and minus
 half the size of a child. A label has `labelAutoRotate=1` when its text lies along its run in the drawing: each turned label, and level text
 on a run that is level within 0.01 degree. draw.io turns it with its link. Level text beside a vertical or slanted run has no such key and
-keeps its angle. `rotation` on a child is the angle of the drawing, for versions of draw.io that do not know the key.
+keeps its angle. No label has the key when a run of another angle is as near to its middle as the nearest run, within 0.001 px: draw.io could
+take either angle. `rotation` on a child is the angle of the drawing, for versions of draw.io that do not know the key.
 draw.io can turn a text over on an exactly vertical run, by float noise at a zoom. So under a turned label the upper end of a vertical run
 stands 0.0001 px to the right of the lower one: `exitDx` or `entryDx` moves the end, or a waypoint moves. `exitX` and `entryX` do not change.
 

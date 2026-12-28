@@ -12,7 +12,7 @@ import { HAND_STROKE_WIDTH, PAINT, sheetPaint } from './paint.js';
 import { drawioColour } from './drawio-colour.js';
 import { profileIconStyle } from './icon-stencil.js';
 import { boxBaselines, namePlace, titleBottom, titleTop } from './port-text.js';
-import { anchoredGeometry, connectionPoints, EDITOR, endMark, fraction, frame, leanRun, linkLabelPlace, NODE, object, PART, pinned, pinPoint, portAnchor, portTarget, type Place } from './drawio-cells.js';
+import { anchoredGeometry, connectionPoints, EDITOR, endMark, fraction, frame, labelTurn, linkLabelPlace, NODE, object, PART, pinned, pinPoint, portAnchor, portTarget, type Place } from './drawio-cells.js';
 import { drawioTree } from '../auto/link-parents.js';
 import type { TreeBody } from '../auto/types.js';
 import {
@@ -177,15 +177,13 @@ export function renderDrawio(input: InputDocument, geometry: Geometry, routes?: 
     const relative = !link.labelPath && link.link.label && drawn > 0 ? 2 * ((link.label.relative + 1) / 2 * total - cut) / drawn - 1 : link.label.relative;
     // The label stands on its line, so it has no gap.
     const line = [from.at, ...link.visible.slice(1, -1).map(([x, y]) => ({ x, y })), to.at];
-    const { turns, run } = linkLabelPlace(line, relative, { x: 0, y: 0 }, rotated ?? 0);
-    const turning = link.labelBox && turns ? { labelAutoRotate: 1 } : {};
     // A square line with a corner is a connector whose runs a person drags as a whole, and draw.io draws it on its waypoints.
     // The router of draw.io gives a line with no corner or with a slanted run another path, so these are drawn as written.
     const runs = link.visible.slice(1).map((b, i) => [link.visible[i]!, b] as const), along = (axis: 0 | 1) => runs.every(([a, b]) => a[axis] === b[axis]);
     const square = !along(0) && !along(1) && runs.every(([a, b]) => a[0] === b[0] || a[1] === b[1]);
     const holder = tree.parents.get(link.id), corner = origin(holder);
-    const lean: ReturnType<typeof leanRun> = turns && rotated === -90 ? leanRun(line, run, square ? scene.offset[0] : undefined) : { corners: line.slice(1, -1) };
-    const waypoints = element('Array', { as: 'points' }, lean.corners.map(({ x, y }) => element('mxPoint', { x: x - corner[0], y: y - corner[1] })).join(''));
+    const turn = link.labelBox && labelTurn(line, relative, linkLabelPlace(line, relative, { x: 0, y: 0 }, rotated ?? 0), rotated ?? 0, square ? scene.offset[0] : undefined), turning = turn?.key ?? {};
+    const waypoints = element('Array', { as: 'points' }, (turn?.corners ?? line.slice(1, -1)).map(({ x, y }) => element('mxPoint', { x: x - corner[0], y: y - corner[1] })).join(''));
     const identity = bindings.get(link.id);
     // The scene takes its link ids from the same document, so a miss is a defect of the writer, not of the input.
     if (!identity) throw new Error(`A draw.io export found no binding for link ${link.id}`);
@@ -198,7 +196,7 @@ export function renderDrawio(input: InputDocument, geometry: Geometry, routes?: 
       style: style({ ...font, whiteSpace: undefined, fontSize: RENDER_FONTS.link.fontSize, edgeStyle: square ? 'orthogonalEdgeStyle' : 'none', jettySize: square ? 0 : undefined,
         rounded: 0, ...linkEnd(dot('from'), 'start'), ...linkEnd(dot('to'), 'end'), strokeColor: lp.stroke, strokeWidth: HAND_STROKE_WIDTH.link, opacity: lp.opacity * 100,
         dashed: lp.dash ? 1 : 0, dashPattern: lp.dash, fixDash: 1, fontColor: PAINT.link.label, labelBackgroundColor: PAINT.background, ...(rotated ? {} : turning),
-        ...pinned('exit', from.place, lean.exitDx), ...pinned('entry', to.place, lean.entryDx) }) },
+        ...pinned('exit', from.place, turn?.exitDx), ...pinned('entry', to.place, turn?.entryDx) }) },
       element('mxGeometry', { x: relative, y: 0, relative: 1, as: 'geometry' }, waypoints)));
     if (link.labelBox && rotated) {
       const box = link.labelBox;

@@ -27,7 +27,7 @@ import { compactLabel, knownLabelStyle } from './port-label.js';
 import { cableWidth } from './strokes.js';
 import { keepsTurn, onFace } from './place.js';
 import { drawioTree } from './link-parents.js';
-import { anchoredGeometry, connectionPoints, EDITOR, endMark, FIXED, fraction, frame, leanRun, linkLabelPlace, NODE, object, outerPin, PART, pinned, pinPoint, portAnchor, portTarget, rectGeometry, type Place } from '../render/drawio-cells.js';
+import { anchoredGeometry, connectionPoints, EDITOR, endMark, FIXED, fraction, frame, labelTurn, linkLabelPlace, NODE, object, outerPin, PART, pinned, pinPoint, portAnchor, portTarget, rectGeometry, type Place } from '../render/drawio-cells.js';
 import { fadedColour } from '../render/drawio-colour.js';
 import { drawioCorners, smoothCables, type SmoothPath } from './smooth.js';
 import { editorBoxes } from './editor-boxes.js';
@@ -646,11 +646,10 @@ export function renderAutoDrawio(d: Drawing, theme: AutoTheme='auto', source?: B
     const line = [pinPoint(pinBox(fromPin), exit), ...path.slice(1, -1), pinPoint(pinBox(toPin), entry)];
     const area=labelArea(w);
     const anchor = w.label && w.labelBox ? labelAnchor(line, center(w.labelBox), area?.rotation ?? 0) : undefined;
-    const turning = anchor?.turns ? { labelAutoRotate: 1 } : {};
     const rotated=anchor && area?.rotation;
     const holder = parents.get(w.id), origin = originOf(holder);
-    const lean: ReturnType<typeof leanRun> = anchor?.turns && rotated === -90 ? leanRun(line, anchor.run) : { corners: line.slice(1, -1) };
-    const waypoints = lean.corners.map(p => element('mxPoint', { x: p.x - origin.x, y: p.y - origin.y })).join('');
+    const turn = anchor && labelTurn(line, anchor.x, anchor, rotated || 0), turning = turn?.key ?? {};
+    const waypoints = (turn?.corners ?? line.slice(1, -1)).map(p => element('mxPoint', { x: p.x - origin.x, y: p.y - origin.y })).join('');
     const children = (waypoints ? element('Array', { as: 'points' }, waypoints) : '')
       + (anchor && !rotated && (anchor.rest.x || anchor.rest.y) ? element('mxPoint', { ...anchor.rest, as: 'offset' }) : '');
     // The tap of a mesh bus is a piece of the bus, not one link: it has the bus text and no binding.
@@ -670,7 +669,7 @@ export function renderAutoDrawio(d: Drawing, theme: AutoTheme='auto', source?: B
         strokeColor: ink.stroke, strokeWidth: ink.width,
         ...(dash && dash !== 'none' ? { dashed: 1, dashPattern: dash, fixDash: 1 } : { dashed: 0 }),
         ...css(wirePath(w)),
-        ...pinned('exit', exit, lean.exitDx), ...pinned('entry', entry, lean.entryDx),
+        ...pinned('exit', exit, turn?.exitDx), ...pinned('entry', entry, turn?.entryDx),
       }),
     }, element('mxGeometry', { x: rotated ? 0 : anchor?.x ?? 0, y: rotated ? 0 : anchor?.y ?? 0, relative: 1, as: 'geometry' }, children)));
     // A turned label is a relative child of its link: it stays editable and follows the link when an end moves.

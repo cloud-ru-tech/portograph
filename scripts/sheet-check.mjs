@@ -799,6 +799,8 @@ function alongLine(line, at) {
 const SAME_TURN = 0.01;
 /** The distance in px from an exactly vertical run at which the float noise of a zoom can no longer turn the text over. */
 const STEADY = 1e-6;
+/** The largest difference in px between the distances of two runs from a label at which the float noise of a zoom can pick either one. */
+const SAME_REACH = 0.001;
 /** draw.io rounds a length along a link to 6 decimals, then to whole px. */
 const editorPx = (length) => Math.round(Math.round(length * 1e6) / 1e6);
 /** Where draw.io puts a label at `at` on a line: on whole px, and on the later run at a corner. `run` is the direction of that run. */
@@ -811,17 +813,20 @@ function editorPlace(line, at) {
 }
 
 /** The angle that `labelAutoRotate` of draw.io gives a label with its middle at `c`: that of the nearest run, the first of equals, with
- * half a turn less from more than 90 to less than 270 degrees. `steady` is false on a run so upright that a zoom can turn the text over. */
+ * half a turn less from more than 90 to less than 270 degrees. `steady` is false on a run so upright that a zoom can turn the text over.
+ * `tied` says that another run is as near and gives another angle, or can give one: then the float noise of a zoom picks the angle. */
 function autoAngle(line, c) {
-  let near = Infinity, angle = 0, steady = true;
+  const runs = [];
   for (let i = 1; i < line.length; i++) {
     const a = line[i - 1], dx = line[i].x - a.x, dy = line[i].y - a.y;
     const t = Math.max(0, Math.min(1, ((c.x - a.x) * dx + (c.y - a.y) * dy) / (dx * dx + dy * dy || 1)));
     const far = Math.hypot(c.x - a.x - t * dx, c.y - a.y - t * dy);
-    if (far < near) { near = far; angle = Math.atan2(dy, dx) * 180 / Math.PI; steady = dy === 0 || Math.abs(dx) > STEADY; }
+    let angle = Math.atan2(dy, dx) * 180 / Math.PI;
+    if (angle < 0) angle += 360;
+    runs.push({ far, angle: angle > 90 && angle < 270 ? angle - 180 : angle, steady: dy === 0 || Math.abs(dx) > STEADY });
   }
-  if (angle < 0) angle += 360;
-  return { angle: angle > 90 && angle < 270 ? angle - 180 : angle, steady };
+  const near = Math.min(...runs.map((run) => run.far)), first = runs.find((run) => run.far === near);
+  return { ...first, tied: runs.some((run) => run !== first && run.far <= near + SAME_REACH && !(run.steady && sameTurn(run.angle, first.angle))) };
 }
 /** Whether two texts have the same angle. Half a turn is another angle. */
 const sameTurn = (a, b) => Math.abs(((a - b) % 360 + 540) % 360 - 180) <= SAME_TURN;
@@ -939,11 +944,12 @@ function placedLinkProblems(cells, links, labels, drawing, drawingIds, contractI
     // The offset does not turn, so it holds no distance from the line.
     const rest = { x: offset.x + (chip ? w / 2 : 0), y: offset.y + (chip ? h / 2 : 0) };
     if (!(Math.abs(rest.x * run.y - rest.y * run.x) <= SAME)) found.add(`the label of ${what} has its distance from the line in the offset, which does not turn`);
-    // The key belongs to each label that it leaves at its drawn angle, and to each turned one.
+    // The key belongs to each label that it leaves at its drawn angle, and to each turned one. In a tie of two runs no label has it.
     const style = styleOf(holder), keyed = style.get('labelAutoRotate') === '1', meant = drawnAngle(wire), fixed = chip ? Number(style.get('rotation') ?? 0) : 0;
     const auto = autoAngle(line, { x: shown.x + gap * run.y + rest.x, y: shown.y - gap * run.x + rest.y }), turn = keyed ? auto.angle : fixed;
-    if (!keyed && (meant !== 0 || sameTurn(auto.angle, 0))) found.add(`the label of ${what} does not turn with its link in draw.io`);
+    if (!keyed && !auto.tied && (meant !== 0 || sameTurn(auto.angle, 0))) found.add(`the label of ${what} does not turn with its link in draw.io`);
     if (!sameTurn(fixed, meant) || (keyed && !sameTurn(auto.angle, meant))) found.add(`the label of ${what} has another angle in draw.io than in the drawing`);
+    else if (keyed && auto.tied) found.add(`the label of ${what} can take the angle of another run at a zoom of draw.io: both are as near`);
     else if (keyed && !auto.steady) found.add(`the label of ${what} can turn over at a zoom of draw.io: its run is exactly vertical`);
     for (const body of later(holder)) if (turnedOverlap(c, w, h, turn, box(body.id))) found.add(`${name(body)} paints over the label of ${what} in draw.io`);
   }

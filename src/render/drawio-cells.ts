@@ -110,34 +110,54 @@ export const pinPoint = (box: Rect, [x, y]: Place): Point => ({ x: box.x + x * b
 const SAME_ANGLE = 0.01;
 /** draw.io rounds a length along a link to 6 decimals (`mxUtils.unscale`), then to whole px (`mxGraphView.getPoint`). */
 const wholePx = (length: number) => Math.round(Math.round(length * 1e6) / 1e6);
+/** The place of draw.io for `x` (-1 to 1) on a line, and the direction of its run (`mxGraphView.getPoint`: the later run at a corner). */
+function editorPlace(line: readonly Point[], x: number): { at: Point; ux: number; uy: number } {
+  const starts = [0];
+  for (const [i, b] of line.slice(1).entries()) starts.push(starts[i]! + Math.hypot(b.x - line[i]!.x, b.y - line[i]!.y));
+  const along = wholePx((x / 2 + 0.5) * starts.at(-1)!);
+  let k = 0;
+  while (k < line.length - 2 && along >= wholePx(starts[k + 1]!)) k++;
+  const a = line[k]!, b = line[k + 1]!, length = Math.hypot(b.x - a.x, b.y - a.y), ux = length && (b.x - a.x) / length, uy = length && (b.y - a.y) / length;
+  return { at: { x: a.x + (along - starts[k]!) * ux, y: a.y + (along - starts[k]!) * uy }, ux, uy };
+}
+/** The runs of a line with their distance from `c`, and the first of the nearest ones (`Graph.getEdgeLabelAngle`). */
+function runsFrom(line: readonly Point[], c: Point): { runs: { dx: number; dy: number; far: number }[]; nearest: number } {
+  const runs = line.slice(1).map((b, i) => {
+    const a = line[i]!, dx = b.x - a.x, dy = b.y - a.y, square = dx * dx + dy * dy;
+    const t = square ? Math.max(0, Math.min(1, ((c.x - a.x) * dx + (c.y - a.y) * dy) / square)) : 0;
+    return { dx, dy, far: Math.hypot(c.x - a.x - t * dx, c.y - a.y - t * dy) };
+  });
+  return { runs, nearest: runs.reduce((best, { far }, i) => far < runs[best]!.far ? i : best, 0) };
+}
 /**
  * A link label as draw.io 33 places it. `line` is the line that the file gives, from pin to pin, `x` the place of the label on it
  * (-1 to 1), `gap` the way from that place to the middle of the label, and `angle` the drawn angle.
  * `y` is the part of the gap at right angles to the run, positive on the left of the way of travel: it turns with the link.
- * `rest` is the part that `y` cannot hold. `run` is the run whose angle the label takes. `turns` says that draw.io lays the text along
- * the same line as the drawing, so the label takes `labelAutoRotate`. On a vertical run, `leanRun` also gives it the same way of reading.
+ * `rest` is the part that `y` cannot hold. `run` is the run nearest to the middle, whose angle the label takes. `along` says that this
+ * run has the direction of the drawn text.
  */
-export function linkLabelPlace(line: readonly Point[], x: number, gap: Point, angle: number): { y: number; rest: Point; run: number; turns: boolean } {
-  const runs = line.slice(1).map((b, i) => { const a = line[i]!, dx = b.x - a.x, dy = b.y - a.y; return { a, dx, dy, length: Math.hypot(dx, dy) }; });
-  const starts = [0];
-  for (const { length } of runs) starts.push(starts.at(-1)! + length);
-  // `mxGraphView.getPoint`: the later run at a corner.
-  const along = wholePx((x / 2 + 0.5) * starts.at(-1)!);
-  let k = 0;
-  while (k < runs.length - 1 && along >= wholePx(starts[k + 1]!)) k++;
-  const on = runs[k]!, ux = on.length && on.dx / on.length, uy = on.length && on.dy / on.length;
-  const whole = (v: number) => Math.abs(v) < 1e-6 ? 0 : v;
+export function linkLabelPlace(line: readonly Point[], x: number, gap: Point, angle: number): { y: number; rest: Point; run: number; along: boolean } {
+  const { at, ux, uy } = editorPlace(line, x), whole = (v: number) => Math.abs(v) < 1e-6 ? 0 : v;
   const y = whole(gap.x * uy - gap.y * ux), rest = { x: whole(gap.x - y * uy), y: whole(gap.y + y * ux) };
-  // `Graph.getLabelAutoRotation`: the first of the runs nearest to the middle of the label.
-  const c = { x: on.a.x + (along - starts[k]!) * ux + gap.x, y: on.a.y + (along - starts[k]!) * uy + gap.y };
-  let nearest = Infinity, run = 0;
-  for (const [i, { a, dx, dy, length }] of runs.entries()) {
-    const t = length ? Math.max(0, Math.min(1, ((c.x - a.x) * dx + (c.y - a.y) * dy) / (length * length))) : 0;
-    const far = (c.x - a.x - t * dx) ** 2 + (c.y - a.y - t * dy) ** 2;
-    if (far < nearest) { nearest = far; run = i; }
-  }
+  const { runs, nearest: run } = runsFrom(line, { x: at.x + gap.x, y: at.y + gap.y });
   const apart = Math.abs(Math.atan2(runs[run]!.dy, runs[run]!.dx) * 180 / Math.PI - angle) % 180;
-  return { y, rest, run, turns: Math.min(apart, 180 - apart) <= SAME_ANGLE };
+  return { y, rest, run, along: Math.min(apart, 180 - apart) <= SAME_ANGLE };
+}
+
+/** A second run is as near to a label as the nearest one when its distance is at most this many px more. The float noise of draw.io, far
+ * smaller, can then pick either of them. */
+const SAME_DISTANCE = 0.001;
+/** How far in px a run must lean, so that no float noise turns the text on it over. */
+const UPRIGHT = 1e-6;
+/** Whether draw.io takes the same angle for a label at each zoom: no run that is as near gives another angle, or can give one. */
+function oneAngle(line: readonly Point[], middle: Point): boolean {
+  const { runs, nearest } = runsFrom(line, middle);
+  const read = ({ dx, dy }: { dx: number; dy: number }) => { const a = (Math.atan2(dy, dx) * 180 / Math.PI + 360) % 360; return a > 90 && a < 270 ? a - 180 : a; };
+  return runs.every((run, i) => {
+    if (i === nearest || run.far > runs[nearest]!.far + SAME_DISTANCE) return true;
+    const apart = Math.abs(read(run) - read(runs[nearest]!));
+    return Math.min(apart, 360 - apart) <= SAME_ANGLE && (run.dy === 0 || Math.abs(run.dx) > UPRIGHT);
+  });
 }
 
 /** How far in px the upper end of a vertical run with a turned label stands to the right of the lower one. No eye sees it, and it is far
@@ -160,4 +180,17 @@ export function leanRun(line: readonly Point[], run: number, square?: number): {
   if (run === 0) return { corners, exitDx: corner(a.x, b.x) + side - a.x };
   if (run === line.length - 2) return { corners, entryDx: corner(b.x, a.x) - side - b.x };
   return { corners: square !== undefined ? corners : corners.map((p, i) => i === run - 1 ? { ...p, x: b.x + side } : p) };
+}
+
+/**
+ * What makes a label turn with its link: the lean of its run, when its text is upright, and `labelAutoRotate`. The label takes the key when
+ * draw.io then gives it the drawn angle, at each zoom. The last question is about the line of the file, so after the lean. For a label as
+ * near to a run of another angle the answer is no, and the label keeps its drawn angle.
+ */
+export function labelTurn(line: readonly Point[], x: number, { y, rest, run, along }: ReturnType<typeof linkLabelPlace>, angle: number, square?: number): ReturnType<typeof leanRun> & { key: { labelAutoRotate?: 1 } } {
+  const still = { corners: line.slice(1, -1), key: {} };
+  if (!along) return still;
+  const lean = angle === -90 ? leanRun(line, run, square) : { corners: still.corners }, a = line[0]!, b = line.at(-1)!;
+  const final = [{ ...a, x: a.x + (lean.exitDx ?? 0) }, ...lean.corners, { ...b, x: b.x + (lean.entryDx ?? 0) }], { at, ux, uy } = editorPlace(final, x);
+  return oneAngle(final, { x: at.x + y * uy + rest.x, y: at.y - y * ux + rest.y }) ? { ...lean, key: { labelAutoRotate: 1 } } : still;
 }

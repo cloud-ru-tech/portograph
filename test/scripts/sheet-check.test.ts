@@ -717,13 +717,18 @@ describe('the lines and labels of a draw.io file', () => {
     d.canvas.w += 80; d.canvas.h += 80;
     // 240 px of line, with corners at 90 and 170 px. The level run is 20.25 px above the label, and the vertical one 20.5 or 20 px beside it.
     wire.points.splice(1, 0, { x: start.x + 90, y: start.y }, { x: start.x + 90, y: start.y + 80 });
-    const own = (along: number) => {
-      wire.labelBox = { ...wire.labelBox!, x: start.x + along - wire.labelBox!.w / 2, y: start.y + 20.25 - wire.labelBox!.h / 2 };
+    const own = (along: number, down = 20.25) => {
+      wire.labelBox = { ...wire.labelBox!, x: start.x + along - wire.labelBox!.w / 2, y: start.y + down - wire.labelBox!.h / 2 };
       const xml = renderAutoDrawio(d);
       return { key: xml.includes('labelAutoRotate=1'), problems: drawioProblems(doc, xml, d), forced: drawioProblems(doc, xml.replace(/(<object id="pg-link~a-&gt;b"[^]*? style=")/, '$1labelAutoRotate=1;'), d) };
     };
     expect(own(69.499999)).toEqual({ key: true, problems: [], forced: [] });
     expect(own(69.4999998)).toEqual({ key: false, problems: [], forced: [`the label of ${link} has another angle in draw.io than in the drawing`] });
+    // The vertical run is 20 px beside the label. The level run is as near within 0.001 px, or a little nearer than that.
+    for (const down of [20, 20 - 1e-12, 20 - 0.0009]) expect(own(70, down), `${down}`).toEqual({ key: false, problems: [], forced: [`the label of ${link} can take the angle of another run at a zoom of draw.io: both are as near`] });
+    expect(own(70, 20 - 0.0011)).toEqual({ key: true, problems: [], forced: [] });
+    const xml = renderAutoDrawio(d);
+    expect(drawioProblems(doc, xml.replace('labelAutoRotate=1;', ''), d)).toEqual([`the label of ${link} does not turn with its link in draw.io`]);
   });
 
   it('follows a line in the order of travel, and lets a straight run have more points', async () => {
