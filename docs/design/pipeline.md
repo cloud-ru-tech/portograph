@@ -1198,7 +1198,7 @@ and a named group port gets it always.
 
 A previous drawing (`--previous`) has a smaller check: its format, its geometry digest and its structure (`structureFault`:
 fields of the right type, known owners, parents and link ends). The rules of stage 5 do not apply to it, for example a link end that is not on
-its port is accepted. It is never drawn, and its topology may differ. The new drawing is checked in full. It does not fix a
+its port is accepted. Its topology may differ. An ordinary search never draws it; an [incremental layout](#incremental-layout) reuses its geometry. The new drawing is checked in full. It does not fix a
 seat: a port of a node or a group can change its side when no close candidate keeps it.
 
 ## Stage 9 — export
@@ -1218,6 +1218,19 @@ resvg and is Node only.
 With a supplied or attached topology, export measures group ports again and checks the content, ends and
 frame directions of their links. A binding-only source gives the identities and any stated labels and classes.
 A mismatch raises `GROUP_PORT_DRAWING_MISMATCH`. Save and replay check the full topology and measured geometry.
+
+## Incremental layout
+
+With `incremental` (`--incremental`), the previous drawing is the base of the new one (`src/auto/incremental/`).
+Stages 1 and 5 run as usual; the search of stages 2 to 4 and the revisions and ranking of stages 6 and 7 do not.
+An input with the topology of the previous layout is a replay of that file. Otherwise the layout matches the old
+objects to the new ones by identity, keeps the matched boxes, ports and wires in their old coordinates, places each
+new object in free space and routes the new and the obstructed links with the old wires as they are. The open
+choices (place, port variant, seat) form a descent: change one, draw the whole sheet, check it (stage 5) and keep the
+better drawing. The number of complete drawings has a fixed bound (R4). Level 1 keeps each old node. When it has no
+valid drawing, level 2 relaxes the neighbourhood of the edit, and a level 2 drawing replaces a valid level 1 drawing
+only for a clear gain. With `allowFull`, a failure runs stages 2 to 9 and the report gives the reasons. The result
+saves, replays and exports as any drawing. User rules: [incremental layout](../incremental-layout.md).
 
 ## Hand layout
 

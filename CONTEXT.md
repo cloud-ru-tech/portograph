@@ -51,7 +51,8 @@ For short definitions, see [GLOSSARY.md](GLOSSARY.md). For the stages, see
 | **long close run** | Two unrelated wire segments that stay close on the same side for at least 64 px. | |
 | **recommended / alternatives** | The first ranked candidate; the other distinct candidates. `--alternatives DIR` writes them all with `ranking.json`. | |
 | **saved layout** | A drawing for exact replay, with its topology, a topology digest and a geometry digest. | a *layout file* |
-| **previous drawing** | A saved layout given for an edited topology. Read only; it breaks close calls by stability cost. On a sheet with `placement` it also adds candidates in which nodes keep their old form, so the result can differ from a search without it by more than the stability band. | |
+| **previous drawing** | A saved layout given for an edited topology. Read only. In an ordinary search it breaks close calls by stability cost. On a sheet with `placement` it also adds candidates in which nodes keep their old form, so the result can differ from a search without it by more than the stability band. | |
+| **incremental layout** | A drawing of an edited topology made on the previous drawing: what the edit does not touch keeps its old coordinates. It has a **level** and a report ([docs/incremental-layout.md](docs/incremental-layout.md)). | a search that only has a *previous drawing* |
 | **layout file** | An authored hand layout: node cells, port lists, coarse routes ([docs/schema-layout.md](docs/schema-layout.md)). | a *saved layout* |
 | **profile** | Vocabulary, conventions, theme and icons for a kind of diagram. The network profile ships. | |
 | **theme** | `auto`, `light`, `dark`, `print`, `classic`. Paint only. | |

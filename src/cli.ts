@@ -20,6 +20,8 @@ export async function main(args: string[]): Promise<number> {
   }
   if (args[0] === 'check') return checkMain(args);
   if (['layout','score','migrate'].includes(args[0]!)) return autoMain(args);
+  // An incremental layout is automatic only: the automatic command refuses it beside --layout, with status 2.
+  if (args[0]==='render' && (args.includes('--incremental') || args.includes('--allow-full'))) return autoMain(args);
   if (args[0]==='render' && args.includes('--layout')) {
     const path=args[args.indexOf('--layout')+1];
     if(path && !args.includes('--preview') &&

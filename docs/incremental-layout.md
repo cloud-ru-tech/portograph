@@ -1,0 +1,158 @@
+# Keep the drawing after a topology edit
+
+An incremental layout draws an edited topology on the previous drawing. The reader of the map finds
+each object where it was. Use it for a small edit of a map that people know.
+
+`--previous` alone does less. It runs an ordinary search and lets the saved drawing break close
+calls, so any object can move.
+
+## Use it
+
+```sh
+portograph layout site.yaml -o site.layout.json
+# Edit a copy of site.yaml, here edited.yaml.
+portograph render edited.yaml --previous site.layout.json --incremental -o edited.svg
+```
+
+The render writes `edited.layout.json` beside the image. Give that file as `--previous` for the next
+edit. It also replays with `--layout` and exports to SVG, PNG and draw.io:
+
+```sh
+portograph render edited.yaml --layout edited.layout.json -o edited.drawio
+```
+
+The command only reads the previous file. A render must not write its saved layout to that file, so
+give the output a new name or set `--save-layout`.
+
+`-` reads the edited topology from stdin, and the output goes to stdout without `-o`. A render to
+stdout writes no saved layout, so set `--save-layout` to keep the chain of edits.
+
+## What stays
+
+- A node that was in the previous drawing keeps its centre.
+- A group frame keeps its place. After a removal the gap stays, and no frame shrinks.
+- A port with a link keeps its side and place.
+- A link that the edit does not touch keeps its route. It keeps its colour when the colour rule
+  permits it.
+- The coordinates are the old ones. The canvas can grow on each side, so `x` and `y` can become
+  negative. It never shrinks. The sheet title keeps its place unless the drawing reaches it.
+
+## What can change
+
+- A new node or group takes free space near its neighbours.
+- A new port takes a free place on its node. The node box can grow for it.
+- A frame grows when this moves no sibling.
+- A port that gets its first link can change its side or place. The node box can grow for it. The
+  centre of the node and the ports with links stay.
+- A node whose new name no longer fits grows about its centre.
+- A changed label, class or colour changes that object only.
+- A link gets a new route when it is new, when it changed, or when a new or changed object stands on
+  its old route.
+- Nearby nodes move when no valid drawing exists with all nodes in place. The layout first tries the
+  nodes next to the edit, then their group, then a shift of sibling frames.
+- Nearby nodes also move for a clear gain, when this removes crossings or a long detour beyond a set
+  limit.
+
+The limit of a clear gain: **TO BE SET**. <!-- CLEAR-GAIN-LIMIT: ticket 03 writes the limit here. -->
+
+## Levels
+
+The report gives the level of the result.
+
+| Level | Meaning |
+|---|---|
+| `0` | The edit changes no geometry. The same topology gives the same saved layout, byte for byte. |
+| `1` | Each node of the previous drawing stays in place. |
+| `2` | Nearby nodes moved, because the drawing needed it or for a clear gain. |
+| `full` | No incremental drawing was valid, and `--allow-full` made an ordinary layout. |
+
+Each result is a complete drawing that passed the same checks as an ordinary layout, the required
+[placement relations](design/relative-placement.md) too. The same previous drawing and the same edit
+give the same bytes. The order of the keys in the YAML has no effect.
+
+## Which object is which
+
+The layout reuses the old geometry of an object only when it can tell that it is the same object.
+
+- A node or group is the same when its `id` and kind are the same.
+- A port is the same when its owner and name are the same. A repeated name such as `eth#2` counts
+  only when the owner has as many ports of that name as before.
+- A link is the same when its `id`, both ends and direction are the same. Parallel links without an
+  `id` count only when the set of them did not change. Give such links an `id`.
+- A renamed node is one removed node and one added node.
+
+The report lists each name that it did not reuse in `unreliable`.
+
+## When it fails
+
+The command ends with status 3 and the diagnostic code `INCREMENTAL_FAILED`. The message gives the
+reasons, for example a new node with no free place, a link with no free route, or a required
+placement relation that the old places miss. The command writes no file. An existing output and its
+sidecars stay as they were, and `--alternatives` makes no directory.
+
+Then do one of these:
+
+- Add `--allow-full`. The command makes an ordinary layout with the previous drawing as
+  `--previous`, and each object can move. It warns with `INCREMENTAL_FALLBACK` and the reasons.
+- Change the edit so that the reason goes away, for example remove the relation or add the node to
+  another group.
+
+## Options
+
+| Option | Effect |
+|---|---|
+| `--incremental` | Needs `--previous`. |
+| `--allow-full` | Needs `--incremental`. Permits a full layout when the incremental one fails. |
+| `--engine` | Needs `--allow-full` here. It restricts the full layout only. |
+| `--fast`, `--parallel` | Accepted. They apply only to the full layout of `--allow-full`. |
+| `--alternatives` | An incremental result is one drawing. After a full layout the directory has its alternatives. |
+
+`--incremental` takes a topology YAML. It does not work with a saved JSON input, with `--layout` or
+with a hand layout. A wrong combination ends with status 2.
+
+## Report
+
+In text mode the command writes one line to stderr:
+
+```text
+portograph: info: INCREMENTAL_LAYOUT at edited.yaml: Moved nodes: 0, rerouted links: 0, new links: 2, crossings: 1 before, 2 after
+```
+
+With `--diagnostics json` it writes one JSON line instead, with `"kind": "incremental"`, the input
+in `source` and these fields:
+
+| Field | Content |
+|---|---|
+| `level` | `0`, `1`, `2` or `"full"`. |
+| `added`, `removed` | The ids of `nodes`, `groups`, `ports` and `links`. |
+| `movedNodes` | `id`, the old centre `from`, the new centre `to` and `distance` in px. |
+| `resized` | `id`, `kind` and the sizes `from` and `to`. A moved group or bus is here too. |
+| `movedPorts` | `id`, `from` and `to` with `side`, `x` and `y`, and `cause`: `spare` for the first link of an idle port, `edited`, or `grown` for an idle port on a box that grew. |
+| `reroutedLinks` | `id` and `cause`: `new`, `edited`, `obstructed` or `relaxed` for a link of a moved neighbourhood. New links are in this list. |
+| `unreliable` | `kind`, `id` and `reason` for each name that the layout did not reuse. |
+| `crossings` | `before` and `after`. |
+| `fallback` | The reasons, only with level `"full"`. |
+| `work` | Counts of the comparison: `proposals`, `refused`, `wires` and `scans`. |
+
+With level `"full"` the fields compare the previous drawing with the full layout, and the counts in
+`work` are zero.
+
+## Library
+
+```js
+import { parse, autoLayout, saveAutoLayout, IncrementalLayoutError } from 'portograph'
+
+const before = parse(oldYaml), after = parse(newYaml)
+const previous = saveAutoLayout(before, autoLayout(before).recommended.drawing)
+try {
+  const result = autoLayout(after, { previous, incremental: true })
+  console.log(result.incremental.level, result.incremental.movedNodes)
+} catch (error) {
+  if (!(error instanceof IncrementalLayoutError)) throw error
+  console.log(error.reasons)
+}
+```
+
+`incremental` is `true` or `{ allowFull: true }` and needs `previous`. `autoLayoutParallel` and
+`layout` accept the same options. `layout` returns no report. The browser entry has the option too,
+and it runs on the main thread.

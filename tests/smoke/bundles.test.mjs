@@ -155,3 +155,26 @@ test('no output file names a path outside the package', () => {
     }
   }
 });
+
+test('each entry draws an edited topology on a saved layout, and names a failure', () => {
+  const before = 'portograph: 3\nnodes: {a: [p, q], b: [p]}\nlinks:\n  - [a.p, b.p]\n';
+  const after = 'portograph: 3\nnodes: {a: [p, q], b: [p], c: [p]}\nlinks:\n  - [a.p, b.p]\n  - [a.q, c.p]\n';
+  const run = api => {
+    const document = api.parseTopology(before);
+    const drawing = api.autoLayout(document).recommended.drawing;
+    const previous = api.saveAutoLayout(document, drawing);
+    const result = api.autoLayout(api.parseTopology(after), { previous, incremental: true });
+    // Require the order of heights that the old places do not have: no drawing can keep them.
+    const [a, b] = ['a', 'b'].map(id => drawing.items.find(item => item.id === id));
+    const wish = api.parseTopology(before + 'placement:\n  - {above: ' + (a.y < b.y ? '[b, a]' : '[a, b]') + '}\n');
+    let failure;
+    try { api.autoLayout(wish, { previous, incremental: true }); } catch (error) { failure = error instanceof api.IncrementalLayoutError && error.code; }
+    return { drawing: JSON.stringify(result.recommended.drawing), level: result.incremental.level, failure };
+  };
+  const expected = run(node);
+  assert.equal(expected.level, 1);
+  assert.equal(expected.failure, 'INCREMENTAL_FAILED');
+  for (const [name, api] of [['browser.js', browser], ['portograph.umd.cjs', global], ['index.cjs', cjs]]) {
+    assert.deepEqual(run(api), expected, name);
+  }
+});
