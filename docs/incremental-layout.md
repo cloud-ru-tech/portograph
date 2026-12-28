@@ -82,7 +82,7 @@ The report gives the level of the result.
 
 | Level | Meaning |
 |---|---|
-| `0` | The edit changes no geometry. The same topology gives the same saved layout, byte for byte. |
+| `0` | Each box, port and route stays. Only texts can differ. The same topology gives the same saved layout, byte for byte. |
 | `1` | Each node of the previous drawing stays in place. |
 | `2` | Objects near the edit moved, or only their linked ports, because no drawing at level 1 was valid or for a clear gain. |
 | `full` | No incremental drawing was valid, and `--allow-full` made an ordinary layout. |
@@ -159,7 +159,8 @@ in `source` and these fields:
 | `fallback` | The reasons, only with level `"full"`. |
 | `work` | Counts of the comparison: `proposals`, `refused`, `wires`, `scans` and `exhausted`, the route searches that ended at their limit. |
 
-An edit can break the form of a map: when a full mesh loses one link, its bus becomes many single links. When an
+An edit can break the form of a map: when a full mesh loses one link, or one of its links gets
+a label, its bus becomes many single links. When an
 incremental drawing has at least 10 crossings more than the previous one, and at least half as many more as the
 previous one had, the command writes the warning `INCREMENTAL_CROSSINGS` with both numbers. The drawing is valid. A
 full layout can be clearer: run the command without `--incremental` and compare.
