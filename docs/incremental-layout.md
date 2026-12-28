@@ -66,6 +66,9 @@ A move is a clear gain in two cases only:
 - It removes a severe detour, moves one node at most, and adds one crossing at most. A severe detour is
   longer than the straight way by two size units and by half the length of the link, whichever is more.
 
+In both cases the drawing has no more bends, no more links that go round a node, and no more objects out of
+their row and column than the one with every node in place.
+
 Only crossings and detours of the links that the edit adds or changes count. So a drawing that was hard to
 read before the edit stays as it was. Only a node that the edit touches or a neighbour in the same
 group can move. The field `gain` of the report has the numbers.

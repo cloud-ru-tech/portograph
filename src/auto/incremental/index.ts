@@ -1,7 +1,7 @@
 import { correctEndExits } from '../end-exit.js';
 import { sizeUnit } from '../evaluate.js';
 import { seatedOutward } from '../place.js';
-import { gainOf, gainSteps, GAIN, hopeful, passes, surplus, type Gain, type GainLimit } from './gain.js';
+import { byGain, gainOf, gainSteps, GAIN, hopeful, passes, type Gain, type GainLimit } from './gain.js';
 import { keepPrevious, type Kept } from './keep.js';
 import { matchPrevious, type Contents, type Match } from './match.js';
 import { propose, taskOf, type Choice, type Drawn } from './propose.js';
@@ -116,7 +116,7 @@ function standing(net: Network, old: Drawing, contents?: Contents) {
 /** The drawings of each trial with a node near the edit in another place, compared with the valid drawing `base` of level 1. */
 function gains(edit: Edit, kept: Kept, base: Drawn): Gain[][] {
   const own = new Set(base.links.keys()), measure = gainOf(base, own, edit.unit), found: Gain[][] = [], spent = edit.work.scans;
-  const better: Better = (a, b) => (surplus(measure(b)) - surplus(measure(a)) || priceOf(edit, a) - priceOf(edit, b) + 1e-9) < 0;
+  const better: Better = (a, b) => (byGain(measure(a), measure(b)) || priceOf(edit, a) - priceOf(edit, b) + 1e-9) < 0;
   for (const relax of gainSteps(nearby(edit.net, edit.old, edit.match, kept))) {
     const left = GAIN_SCANS - (edit.work.scans - spent);
     if (left <= 0) break;
@@ -127,7 +127,7 @@ function gains(edit: Edit, kept: Kept, base: Drawn): Gain[][] {
 
 /** The best of `list` that passes `limit`. Equal gains at an equal price go by the order of the steps. */
 function choose(edit: Edit, list: readonly Gain[], limit: GainLimit): Gain | undefined {
-  const order = (a: Gain, b: Gain) => surplus(b) - surplus(a) || priceOf(edit, a.drawn) - priceOf(edit, b.drawn);
+  const order = (a: Gain, b: Gain) => byGain(a, b) || priceOf(edit, a.drawn) - priceOf(edit, b.drawn);
   return list.filter(g => passes(g, limit)).reduce<Gain | undefined>((a, b) => a && order(a, b) <= 0 ? a : b, undefined);
 }
 
