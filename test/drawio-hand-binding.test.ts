@@ -12,6 +12,7 @@ import { checkLayoutText } from '../src/layout-file/check.js';
 import { routeLayout } from '../src/route/index.js';
 import { renderDrawio } from '../src/render/drawio.js';
 import { importDrawio } from '../src/drawio-import/index.js';
+import { renderFormOne } from '../src/drawio-import/form-one.js';
 import { autoLayout } from '../src/auto/index.js';
 import { renderAutoDrawio } from '../src/auto/render.js';
 import type { InputDocument } from '../src/schema.js';
@@ -20,13 +21,15 @@ const SHEET = 'goldens/synthetic/drawio-hand-layout-binds-like-auto.yaml';
 const LAYOUT = 'test/fixtures/drawio/hand-layout-binds-like-auto.layout.yaml';
 
 /** Export a hand layout as the render command does: the layout text goes on the root only when it is valid. */
-async function handDrawio(input: InputDocument, layoutText: string, carry = true): Promise<string> {
+async function handDrawio(input: InputDocument, layoutText: string, carry = true, write: typeof renderDrawio = renderDrawio): Promise<string> {
   const check = checkLayoutText(input, layoutText);
   expect(check.errors).toEqual([]);
   const routed = await routeLayout(input, check.resolved!);
   expect(routed.errors).toEqual([]);
-  return renderDrawio(input, routed.geometry, routed.routes, carry ? { layout: layoutText } : {});
+  return write(input, routed.geometry, routed.routes, carry ? { layout: layoutText } : {});
 }
+/** The same export as version 0.8.0 wrote it. */
+const olderDrawio = (input: InputDocument, layoutText: string) => handDrawio(input, layoutText, true, renderFormOne);
 const autoDrawio = (input: InputDocument): string =>
   renderAutoDrawio(autoLayout(input, { fast: true }).recommended.drawing, 'auto', input);
 
@@ -38,8 +41,8 @@ function wrappers(text: string): XmlElement[] {
 }
 const attributes = (e: XmlElement): Record<string, string> =>
   Object.fromEntries(Array.from({ length: e.attributes.length }, (_, i) => [e.attributes.item(i)!.name, e.attributes.item(i)!.value]));
-/** The keys that are not meta: the cell id, its text, the `pg-*` keys and the generated tooltip. */
-const NOT_META = /^(?:id|label|tooltip|pg-.*)$/;
+/** The keys that are not meta: the cell id, its text, the `pg-*` keys, the generated tooltip and the generated tags. */
+const NOT_META = /^(?:id|label|tooltip|tags|pg-.*)$/;
 const meta = (e: XmlElement) => Object.fromEntries(Object.entries(attributes(e)).filter(([key]) => !NOT_META.test(key)));
 /** What a reader binds to: the kind, the id and the meta of each cell with a `pg-id`, sorted. */
 const identities = (text: string) => wrappers(text).filter(e => e.hasAttribute('pg-id'))
@@ -79,7 +82,7 @@ describe('draw.io binding of a hand layout', () => {
 
   it('writes the schema and the root meta on the root, and the layout keys only when the layout is carried', async () => {
     const carried = root(await handDrawio(input, layoutText));
-    expect(Object.keys(carried)).toEqual(['id', 'label', 'pg-schema', 'pg-layout', 'pg-node-whitespace', 'pg-legend', 'datasource']);
+    expect(Object.keys(carried)).toEqual(['id', 'label', 'pg-schema', 'pg-form', 'pg-layout', 'pg-node-whitespace', 'pg-legend', 'datasource']);
     expect(carried).toMatchObject({ 'pg-schema': '1', 'pg-layout': layoutText, datasource: 'prometheus' });
     const bare = root(await handDrawio(input, layoutText, false));
     expect(bare).toEqual({ id: 'pg:root', label: '', 'pg-schema': '1', datasource: 'prometheus' });
@@ -141,7 +144,7 @@ describe('import-drawio compares the data of a cell with what its writer wrote',
   it('reports the tooltip, links and pg-kind that a flattened bus trunk of an older file lost', async () => {
     const mesh = parseInput('portograf: 1\ngroups: {m: {}}\nnodes:\n  x1: {group: m}\n  x4: {group: m}\n  x7: {group: m}\n'
       + 'links:\n  - [x1, x4, {class: sync}]\n  - [x1, x7, {class: sync}]\n  - [x4, x7, {class: sync}]\n');
-    const old = legacy(await handDrawio(mesh, 'layout: 1\nnodes: {x1: 1 1, x4: 1 4, x7: 1 7}\ngroups: {m: 1-3 1-7}\nbuses: {mesh: h3 S class sync @0.25}\nlinks: {}\n'));
+    const old = legacy(await olderDrawio(mesh, 'layout: 1\nnodes: {x1: 1 1, x4: 1 4, x7: 1 7}\ngroups: {m: 1-3 1-7}\nbuses: {mesh: h3 S class sync @0.25}\nlinks: {}\n'));
     expect(dataReports((await importDrawio(mesh, text(old))).reports)).toEqual([]);
     const trunk = Array.from(old.getElementsByTagName('UserObject')).find(e => e.getAttribute('pg-kind') === 'bus')!;
     const id = trunk.getAttribute('id')!;
@@ -150,7 +153,7 @@ describe('import-drawio compares the data of a cell with what its writer wrote',
   });
 
   it('reports only the data that the owner added to a cell of an older file', async () => {
-    const old = legacy(await handDrawio(input, layoutText));
+    const old = legacy(await olderDrawio(input, layoutText));
     expect(dataReports((await importDrawio(input, text(old))).reports)).toEqual([]);
     // drawio Edit Data wraps the bare cell in an object with the text as its label.
     const router = byId(old, 'router');
@@ -170,7 +173,7 @@ describe('import-drawio compares the data of a cell with what its writer wrote',
 
   it('compares the data that the owner gave a cell of an older file with the result as it is', async () => {
     const edited = async (job: string) => {
-      const old = legacy(await handDrawio(input, layoutText));
+      const old = legacy(await olderDrawio(input, layoutText));
       const router = byId(old, 'router');
       const wrapper = old.ownerDocument!.createElement('object');
       wrapper.setAttribute('id', 'router'); wrapper.setAttribute('label', router.getAttribute('value')!); wrapper.setAttribute('job', job);
@@ -185,7 +188,7 @@ describe('import-drawio compares the data of a cell with what its writer wrote',
   });
 
   it('keeps an older file legacy when the owner adds a cell with pg-kind', async () => {
-    const old = legacy(await handDrawio(input, layoutText));
+    const old = legacy(await olderDrawio(input, layoutText));
     const note = old.ownerDocument!.createElement('object');
     note.setAttribute('id', 'note'); note.setAttribute('label', 'Note'); note.setAttribute('pg-kind', 'node');
     const cell = old.ownerDocument!.createElement('mxCell');
@@ -198,7 +201,7 @@ describe('import-drawio compares the data of a cell with what its writer wrote',
   });
 
   it('keeps an older file legacy when the owner types pg-kind on an old cell', async () => {
-    const old = legacy(await handDrawio(input, layoutText));
+    const old = legacy(await olderDrawio(input, layoutText));
     const router = byId(old, 'router');
     const wrapper = old.ownerDocument!.createElement('object');
     wrapper.setAttribute('id', 'router'); wrapper.setAttribute('label', router.getAttribute('value')!); wrapper.setAttribute('pg-kind', 'node');
@@ -232,7 +235,7 @@ describe('import-drawio reports a file of ambiguous origin', () => {
   });
 
   it('reports an older file whose router has a pg-kind and a pg-id typed by hand', async () => {
-    const old = legacy(await handDrawio(input, layoutText));
+    const old = legacy(await olderDrawio(input, layoutText));
     const router = byId(old, 'router');
     const wrapper = old.ownerDocument!.createElement('object');
     wrapper.setAttribute('id', 'router'); wrapper.setAttribute('label', router.getAttribute('value')!);
@@ -248,7 +251,7 @@ describe('import-drawio reports a file of ambiguous origin', () => {
     const doc = parseInput(readFileSync(`${fixture}.input.yaml`, 'utf8'));
     const reports = (await importDrawio(doc, readFileSync('test/fixtures/drawio-import/pre-wrap.drawio', 'utf8'))).reports;
     expect(origin(reports)).toEqual([]);
-    expect(origin((await importDrawio(input, text(legacy(await handDrawio(input, layoutText))))).reports)).toEqual([]);
+    expect(origin((await importDrawio(input, text(legacy(await olderDrawio(input, layoutText))))).reports)).toEqual([]);
   });
 
   it('gives no origin report for a new file', async () => {

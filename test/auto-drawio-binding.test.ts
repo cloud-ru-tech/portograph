@@ -101,7 +101,7 @@ describe('draw.io binding of an automatic drawing, schema 1', () => {
 
   it('binds a node by its YAML id, with its class tokens, its symbol and its meta', () => {
     const sw1 = bound(file, 'node', 'sw1');
-    expect(Object.keys(attributes(sw1))).toEqual(['id', 'label', 'pg-kind', 'pg-id', 'pg-class', 'pg-symbol', 'instance', 'job', 'up']);
+    expect(Object.keys(attributes(sw1))).toEqual(['id', 'label', 'pg-kind', 'pg-id', 'pg-class', 'pg-symbol', 'instance', 'job', 'up', 'tags']);
     expect(sw1.getAttribute('id')).toBe('pg-node~sw1');
     // Written order, each token once, no pg- token.
     expect(sw1.getAttribute('pg-class')).toBe('switch access');
@@ -153,7 +153,7 @@ describe('draw.io binding of an automatic drawing, schema 1', () => {
     const first = bound(file, 'link', 'sw1:eth->srv1:eth0');
     expect(first.getAttribute('id')).toBe('pg-link~sw1:eth->srv1:eth0');
     expect(file.text).toContain('<object id="pg-link~sw1:eth-&gt;srv1:eth0"');
-    expect(Object.keys(attributes(first))).toEqual(['id', 'label', 'pg-kind', 'pg-id', 'pg-from', 'pg-to', 'pg-class', 'capacity', 'tooltip']);
+    expect(Object.keys(attributes(first))).toEqual(['id', 'label', 'pg-kind', 'pg-id', 'pg-from', 'pg-to', 'pg-class', 'capacity', 'tooltip', 'tags']);
     expect([first.getAttribute('pg-from'), first.getAttribute('pg-to'), first.getAttribute('pg-class')]).toEqual(['sw1:eth', 'srv1:eth0', 'poe']);
     // A number has the JavaScript form, and simple tooltip emphasis is preserved.
     expect(first.getAttribute('capacity')).toBe('1000000000');

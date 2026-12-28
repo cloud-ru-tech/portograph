@@ -273,12 +273,11 @@ describe('renderAutoDrawio', () => {
     expect([n(offset, 'x'), n(offset, 'y')]).toEqual([t.x - 60 - 120, t.y - 120]);
   });
 
-  it('keeps the orthogonal runs between arc waypoints and pins ends to terminal edges', () => {
+  it('stores the corners of the orthogonal runs and pins ends to terminal edges', () => {
     const points = Array.from(geometry('L3').getElementsByTagName('mxPoint')).filter(p => !p.hasAttribute('as'));
-    expect(points).toHaveLength(15);
-    expect(points.filter((_,i)=>i%5===0 || i%5===4).map(p=>[n(p,'x'),n(p,'y')])).toEqual([
-      [120,246],[124,250],[296,250],[300,246],[300,234],[304,230],
-    ]);
+    // The link ends inward on the frame of its node, so the corners are relative to that frame (20, 40).
+    expect(inner('L3').getAttribute('parent')).toBe('pg-group~site');
+    expect(points.map(p=>[n(p,'x')+20,n(p,'y')+40])).toEqual([[120,250],[300,250],[300,230]]);
     const style = inner('L3').getAttribute('style')!;
     expect(style).toContain('exitX=0.5;exitY=1;exitPerimeter=0');
     // The dot of the group end is on the right edge of the group box (20, 40, 300 x 220), at y = 230.
@@ -288,12 +287,13 @@ describe('renderAutoDrawio', () => {
 
   it('places a measured cable label at its box centre', () => {
     const g = geometry('L1');
-    const offset = Array.from(g.getElementsByTagName('mxPoint')).find(p => p.getAttribute('as') === 'offset')!;
     // Path runs y=140 from x=180+eth0/2 to 420-ge/2; label centre is (315,128).
     const from = d.pins.find(p => p.id === 'a.p1')!, to = d.pins.find(p => p.id === 'b.p1')!;
     const x0 = from.x + from.w, x1 = to.x, along = (315 - x0) / (x1 - x0);
     expect(n(g, 'x')).toBeCloseTo(2 * along - 1, 6);
-    expect([n(offset, 'x'), n(offset, 'y')]).toEqual([0, -12]);
+    // Its distance is in `y`, positive on the left of the way of travel, so it turns with the link. No offset stays.
+    expect(n(g, 'y')).toBeCloseTo(12, 6);
+    expect(Array.from(g.getElementsByTagName('mxPoint')).filter(p => p.getAttribute('as') === 'offset')).toEqual([]);
     expect(object('L1').getAttribute('label')).toBe('10G & <lacp>\nsecond line');
     // A label with no measured place and the caption of a dot are generated tooltip text, escaped for draw.io HTML.
     expect(object('L3').getAttribute('label')).toBe('');

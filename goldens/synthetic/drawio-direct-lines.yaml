@@ -1,3 +1,5 @@
+# draw.io today: each link is one connector with `edgeStyle=none`. A straight link has no waypoint, a bent one has its corners, and a
+# dragged end makes a sloped line. The text below describes the previous engine: its square connectors, its path and its Q are history.
 # Expected: Four direct lines — a link whose model path is one segment — of both kinds the draw.io
 # exporter has to tell apart. Two routed links run straight down and one runs straight across with a
 # label. A routed direct line is horizontal or vertical. Each of the three carries

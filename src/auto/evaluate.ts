@@ -453,7 +453,7 @@ function inspect(net: Network, drawing: Drawing, adjacency?: Neighbors, conflict
       if (block.kind==='link' && block.id===link.id &&
           (!block.area || s.index===link.labelSegment!+1)) continue;
       // Only a single straight segment can pass behind a haloed group title,
-      // and only where every export can paint the title above it (halo.ts).
+      // and only where one order of nested frames shows the title above it (halo.ts).
       // Sheet titles, link labels, terminals, nodes and box collisions stay solid.
       if (link.points.length===2 && block.halo===true && (parents??=haloParents(drawing)).get(link.id)) continue;
       if (block.area && !segmentHitsBox([s.a.x,s.a.y],[s.b.x,s.b.y],block.area)) continue;

@@ -64,16 +64,16 @@ describe('review 11 high: two inputs must not give one clean picture', () => {
   it('4: in draw.io a diagonal link stops on its checked segment at the pill edge, and does not enter a foreign node', async () => {
     const { doc, r } = await routed('diagonal.input.yaml', 'diagonal.layout.yaml');
     expect((await checkSheet(doc, read('diagonal.layout.yaml'))).defects).toEqual([]);
-    const link = makeScene(doc, r.geometry, r.routes).links.find(l => l.id === 'ab')!;
+    const scene = makeScene(doc, r.geometry, r.routes), link = scene.links.find(l => l.id === 'ab')!;
     const [p0, p1] = [link.points[0]!, link.points.at(-1)!];
     const cell = Array.from(bareCells(new DOMParser().parseFromString(renderDrawio(doc, r.geometry, r.routes), 'text/xml')).getElementsByTagName('mxCell'))
       .find(c => c.getAttribute('id') === 'ab')!;
     const style = cell.getAttribute('style')!;
-    const end = (which: string, node: string): [number, number] => {
-      const box = r.geometry.nodes.find(n => n.id === node)!.box;
+    const end = (which: string): [number, number] => {
+      const box = scene.ports.find(p => `pg:port:${p.id}` === cell.getAttribute(which === 'exit' ? 'source' : 'target'))!.box;
       return [box.x + Number(new RegExp(`${which}X=([\\d.e-]+)`).exec(style)![1]) * box.w, box.y + Number(new RegExp(`${which}Y=([\\d.e-]+)`).exec(style)![1]) * box.h];
     };
-    const a = end('exit', 'a'), b = end('entry', 'b');
+    const a = end('exit'), b = end('entry');
     // Both ends are on the checked segment.
     const cross = (q: [number, number]) => (p1[0] - p0[0]) * (q[1] - p0[1]) - (p1[1] - p0[1]) * (q[0] - p0[0]);
     expect(Math.abs(cross(a)) / Math.hypot(p1[0] - p0[0], p1[1] - p0[1])).toBeLessThan(1e-6);

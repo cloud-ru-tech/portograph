@@ -13,13 +13,15 @@ different, this document says what the file contains.
 ## 1. File format
 
 - The export is one plain, uncompressed XML file: `<mxfile host="portograph"><diagram id="pg-diagram" name="…"><mxGraphModel>…`.
+  A person who saves the file in draw.io changes `host`, so do not use it to find the kind of the file.
 - Find the root cell by `id="0"` and read its `pg-schema="1"` attribute. The automatic export wraps it in an `<object>`.
+  The file of a hand layout has other ids for the diagram and the root (section 7).
 - A bound cell is an `<object>` element around an `<mxCell>`. The `<object>` holds the cell `id`,
   the `label` (the old `value`) and the binding attributes. The inner `<mxCell>` holds `style`,
   `vertex` or `edge`, `parent`, `source`, `target` and the geometry. It has no `id` and no `value`.
-- All other cells (the sheet title, node descriptions, marks, the layer) are bare `<mxCell>`
-  elements. A mesh bus piece and a mark that only needs a `tooltip` are an `<object>`
-  with `tooltip` and no `pg-kind`. Such an `<object>` is not a binding; a reader keys on `pg-kind`.
+- All other cells (the sheet title, node descriptions, marks, the legend, the tile behind a Cisco cloud, the layer)
+  are bare `<mxCell>` elements. A mesh bus, each of its pieces and taps, and a mark that needs a `tooltip` are an
+  `<object>` with `tooltip` and no `pg-kind`; the `label` of the bus is its caption. Such an `<object>` is not a binding; a reader keys on `pg-kind`.
 
 ```xml
 <object id="pg-port~sw1~eth2~1" label="eth2" pg-kind="port" pg-id="sw1:eth2"
@@ -35,8 +37,12 @@ different, this document says what the file contains.
 A pill, a node icon and a node description have `relative="1"` geometry. The `x` and `y` are a
 fraction of the owner's size and the offset is in px, so the cell follows its owner on resize.
 Along its face a pill keeps a fixed px distance from the nearer corner. A pill
-centred on its face (within 1e-6 px, `portAnchor` in `src/auto/render.ts`) keeps the centre: fraction 0.5 and an offset of minus half its
+centred on its face (within 1e-6 px, `portAnchor` in `src/render/drawio-cells.ts`) keeps the centre: fraction 0.5 and an offset of minus half its
 length. The geometry is not part of the binding.
+The top left corner of a group frame is on the nearest whole pixel of the sheet, so it can be 0.5 px from its place in the SVG. All that
+stands in or on the frame keeps its place, so the offset of a pill on such a frame includes the difference. The frame keeps its place in
+the SVG, for `x` or for `y`, when the whole pixel would put a child outside it, put it outside the frame around it or bring it into contact
+with another body. Its fold icon can then be harder to press.
 
 draw.io keeps the attributes when a user edits the diagram. Its *Edit Data* dialog shows them. An
 SVG or PNG export from draw.io keeps them only when it embeds the diagram XML.
@@ -109,8 +115,8 @@ All attribute values are strings. A reader must parse numbers and booleans.
 | Attribute | On | Value |
 | --- | --- | --- |
 | `pg-schema` | root cell `id="0"` | `1` |
-| `pg-kind` | every bound cell | `node`, `port`, `link`, `link-label`, `node-icon`, `group`, `group-title`, `duo` or `duo-title`. The export writes `node`, `port`, `link`, `link-label`, `node-icon`, `group`, `group-title`, `duo` and `duo-title` today |
-| `pg-id` | node, port, link, group | the id from section 2 |
+| `pg-kind` | every bound cell | `node`, `port`, `link`, `link-label`, `node-icon`, `group`, `group-title`, `duo` or `duo-title`. The export writes all of them but `group-title` today. A hand layout also writes `bus` (section 7) |
+| `pg-id` | node, port, link, group, duo | the id from section 2 |
 | `pg-node` | port on a node | the node id |
 | `pg-group` | port on a group | the group id |
 | `pg-port` | port | the port name. For a network diagram this is the OS interface name, for example `eth2` |
@@ -138,8 +144,17 @@ A link end is pinned to a point of the drawn path. On a named port this is the p
 leaves the port box; an outer end (a corrected end, `outerEnds` in the saved layout) is pinned at the
 middle of the outer edge of the port cell (0.5 on that edge). For a link that runs inside the group of a group port, that is the edge inside the frame. On an anonymous port or an unnamed group end it is the centre of the dot on the edge of
 the node or the group, and the connector paints the dot (`startArrow=oval` or `endArrow=oval`). The
-interior waypoints are the drawn path: a square corner is a short arc of waypoints, and a bend with a
-diagonal is a curve of waypoints. `edgeStyle` is `none` for every link.
+interior waypoints are the corners of the drawn path, and only the corners. draw.io rounds them with `rounded=1` and one
+`arcSize` for the link. A link has `rounded=0` when a rounded corner has no room, when the SVG draws no curve on it, and
+in the `classic` theme. So a corner can differ from the SVG, but the route and the two ends are the same. `edgeStyle` is
+`none` for every link.
+
+The `parent` of a link is the nearest group or duo that holds both ends: an end on a frame is inside it when the other end is inside too.
+A link from a node to itself is a child of that node. A link whose line runs outside the frame of its two ends is still a child of that frame,
+so its bends move, copy and fold with the frame. When the line or its label runs through a frame beside it, the file has that frame first,
+so draw.io paints the link over it. The parent is a cell further out only when such links of two or more frames need opposite orders, and the
+layer when no group or duo holds both ends. The taps of a mesh bus follow the same rule.
+The waypoints are relative to the origin of that parent. To get sheet coordinates, add the positions of all parents.
 
 ### 3.1 Labels
 
@@ -154,6 +169,15 @@ an editable child vertex named `pg-linkLabel~<link id>`. The edge retains its bi
 metadata and has an empty label. The child carries the rotation, background and text. A label that the
 layout gave no place has `label=""`, and its text is in the `tooltip` of the link (section 4).
 
+The `mxGeometry` of a label has its place along the line in `x` (-1 to 1) and its distance from the line in `y`, in px at right angles
+to the run, positive on the left of the way from the source to the target. The `offset` holds only what these two cannot say, and minus
+half the size of a child. A label has `labelAutoRotate=1` when its text lies along its run in the drawing: each turned label, and level text
+on a run that is level within 0.01 degree. draw.io turns it with its link. Level text beside a vertical or slanted run has no such key and
+keeps its angle. No label has the key when a run of another angle is as near to its middle as the nearest run, within 0.001 px: draw.io could
+take either angle. `rotation` on a child is the angle of the drawing, for versions of draw.io that do not know the key.
+draw.io can turn a text over on an exactly vertical run, by float noise at a zoom. So under a turned label the upper end of a vertical run
+stands 0.0001 px to the right of the lower one: `exitDx` or `entryDx` moves the end, or a waypoint moves. `exitX` and `entryX` do not change.
+
 The labels are plain text: the style has `html=0`, and a label of more than one line has its
 lines one newline (`&#10;`) apart. The export does not set `placeholders`, so draw.io
 shows a `%name%` in a label as it is.
@@ -161,12 +185,9 @@ shows a `%name%` in a label as it is.
 A group title has two forms: the `label` of the group `<object>` itself, or a separate text cell, a
 child of the group, with `pg-kind="group-title"` and `pg-of="<group id>"`. To find the title of a
 group, look for a `group-title` cell with its `pg-of` first. If there is none, use the `label` of the
-group object. A title over a chord gets the separate cell with the fill of its group box behind the
-text. That cell is the last child of its group, and each straight link that passes behind the title
-is an edge child of a group that paints before the title (draw.io paints a parent, then its children in
-order), so the title paints above the link in draw.io as in SVG and PNG. Such an edge keeps its
-`source`, `target` and binding; only its `parent` differs from the diagram layer. The label is the drawn title: the group label
-or the group ID when the label is omitted.
+group object. The export writes only the first form today; an earlier export gave a title that a link crosses the separate
+cell. A link that crosses a title paints over the text: SVG and PNG have a halo there, draw.io has none.
+The label is the drawn title: the group label or the group ID when the label is omitted.
 
 A summary box that a consumer draws is an ordinary node. Its `pg-class` carries its class.
 
@@ -215,6 +236,9 @@ Readers that expect `pg-node` on every named port must add support for `pg-group
 
 A link that ends on an anonymous port attaches to the node cell. A link with an unnamed group
 end attaches to the group cell. The connector paints the dot of that end, so no cell stands for the end.
+A node cell has a connection point (`points`) at each place where a link attaches to it, so a moved end can snap back. A port cell of a
+node has one in the middle of its outer edge, and a port cell of a group has one on the outer edge and one on the inner edge. The file also
+turns on the hover arrows of draw.io (`arrows="1"`), which start a new link. A group cell has no connection point (`points=[]`).
 The link keeps its YAML direction, `pg-id`, `pg-from`, `pg-to`, class, metadata and label.
 
 A dot that no link ends on is a locked mark, a child of its owner, with the id
@@ -222,7 +246,7 @@ A dot that no link ends on is a locked mark, a child of its owner, with the id
 
 ### 3.5 A duo
 
-A pair inside the same parent gets a dashed `duo` container carrying its ID and metadata. Its named title is a child with `pg-kind="duo-title"` and `pg-of` set to the duo ID. Both member nodes are children of the frame. The members and every link between them carry `pg-duo`. Links to other devices and self-links do not.
+A pair inside the same parent gets a dashed `duo` container carrying its ID and metadata. Its named title is a child with `pg-kind="duo-title"` and `pg-of` set to the duo ID. A person can edit its text; a drag of it moves the duo. Both member nodes are children of the frame. The members and every link between them carry `pg-duo`. Links to other devices, self-links and the frame itself do not: the frame has the duo ID in `pg-id`.
 
 Pairs across different parents keep the original nesting. For an absent frame, `autoDrawioDiagnostics` reports `DRAWIO_DUO_DROPPED` and the affected IDs.
 
@@ -259,6 +283,9 @@ Rules:
   `pg-`, and all keys that start with `xml`. The parser refuses them. The export refuses them also,
   and a value of another type, for a document that did not come from the parser.
 - The `pg-` attributes come first. The meta attributes come after them, in sorted key order.
+- Both exports also write `tags`, which the *Tags* dialog of draw.io lists, selects and hides. On a node or a link it is
+  the value of `pg-class`. A link with no `pg-class` has `tags="default"`, whatever its legend row is. A node with no
+  `pg-class` has none. An author's `tags` key, in any letter case, replaces it, but draw.io reads only the lower-case `tags`. Read the class from `pg-class`: a person can change the tags.
 - `tooltip` and `link` are not reserved. draw.io shows `tooltip` when the pointer is on the cell
   and makes the cell a hyperlink with `link`. Use an HTTP, HTTPS, mailto or `#fragment` destination without whitespace or control characters.
 - The export also writes generated text into `tooltip`, as the SVG writes it in `<title>`: the
@@ -340,22 +367,32 @@ These cells have no binding attributes:
   The `tooltip` of each piece gives the caption of the bus and one line for each member: its link id and its two ends.
   The id of a bus comes from its place in `links`, which can change when you reorder the links,
 - marks (section 3.4), node descriptions and the sheet title (`pg-title`),
+- with `--icons cisco19`, the tile behind a cloud icon (`pg-iconTile~<node>`). The cloud on it is the `node-icon` cell,
 - the layer (`pg-layer~diagram`).
 
-A visible automatic legend has the container `pg-legend`. Each label uses `pg-legendRow~<key>` with a child `pg-legendSwatch~<key>`. The key starts with `symbol:`, `port:` or `line:`. These cells have no `pg-kind`. Omit the legend with `--no-legend`.
+A visible automatic legend is the group `pg-legend`: a drag of any part of it moves all of it. Each label uses `pg-legendRow~<key>` with a child `pg-legendSwatch~<key>`. The key starts with `symbol:`, `port:` or `line:`. With `--icons cisco19`, the row of a cloud icon also has a `pg-legendTile~<key>` behind the cloud. These cells have no `pg-kind`. Omit the legend with `--no-legend`.
 
-A decoration (a mark, a bar of a bus, a node description, a node icon) is locked to its owner: no move, resize, edit or connect on its own.
-A reader can ignore a locked cell with no `pg-kind`.
+A decoration (a mark, a piece of a bus) is locked to its owner: no move, edit or connect on its own, and no resize of a mark. A drag
+of a piece moves the bus. When a person drags a handle of the bus, the lengths of its pieces change with it, and each tap keeps its place on the bus. A resize
+that leaves the children as they are, for example with Alt, can separate the pieces.
+A node description and a node icon do not move, resize or take a connector on their own, and a person can edit their text and
+colour. A drag that draw.io takes as a move, on one of them or on a mark, moves the node. Near a connection point of the
+node, for example on a mark at its edge, a drag can start a new link instead. A reader can ignore a decoration with no
+`pg-kind`.
+
+A person can fold a group frame. draw.io draws the fold icon 9 px wide at 100 % and scales it with the zoom, but the area that takes a click
+is never smaller than 12 px on the screen. This area can cover the title or a port near the top left corner of the frame: at a low
+zoom on many sheets, and also at 100 % on a sheet such as `group-port-binding`.
 
 Known difference: draw.io draws plain text at its own line pitch, `round(size × 1.2)`, and has no
 style to change it. When the measured pitch of a multi-line label differs,
 its further lines can sit about 1 px a line off the SVG.
-A node name or port label with an authored size (`classes`) has the middle of its lines at the middle of the SVG
+A node name, or a port label with an authored size (`classes`), has the middle of its lines at the middle of the SVG
 lines. One line is at most 0.5 px off. In a label of `n` lines, a line is at most
 `0.5 px + (n - 1) / 2 × (measured pitch - draw.io pitch)` off. The pitch of draw.io can be up to 2 px smaller, so two
 lines can touch in draw.io, for example `g` above `Ù`. They do not touch in the SVG.
-The geometry of a node with such a name has an `<mxPoint as="offset"/>`. It moves the text only, by less than
-1.5 px, not the node.
+The geometry of a node has an `<mxPoint as="offset"/>` when its name is not empty and has a size other than the default
+11 px (a drawing saved before `contentStyle` has none). It moves the text only, by less than 1 px, not the node.
 
 ### 5.1 An export without the topology
 
@@ -400,31 +437,41 @@ and `pg-to`. One module decides these values for both writers (`src/drawio-bindi
 
 What is different:
 
+- The file has `<mxfile host="app.diagrams.net">` and `<diagram id="pg:diagram">`.
 - The cell ids are different. The root cell is `pg:root` and the layer is `pg:sheet`. A node or a
   group has its YAML id, a port has `pg:port:<owner>.<port>#<n>`, a link has the link id of the engine
   (`<from>~<to>`, `@<n>` for a parallel link, or the YAML `id:`), a separate link label has
-  `pg:label:<link>` and a node icon has `pg:icon:<node>`. `import-drawio` matches the cells by these ids.
+  `pg:label:<link>`, a node icon has `pg:icon:<node>`, a node description has `pg:description:<node>` and the sheet title is
+  `pg:title`. `import-drawio` matches the cells by these ids.
   Bind to `pg-id`, never to the cell `id` (section 2).
 - The root is a `UserObject` with `pg-schema` and the root `meta:`. When the layout passes its check,
-  it also carries `pg-layout`, `pg-node-whitespace` and `pg-legend` for `import-drawio`.
+  it also carries `pg-form`, `pg-layout`, `pg-node-whitespace` and `pg-legend` for `import-drawio`.
 - `pg-side` is the face that the drawing gives the port, so it can differ between the two files of one input: in
   `goldens/synthetic/drawio-hand-layout-binds-like-auto.yaml`, `router:eth0` is on the `bottom` face with the hand
   layout and on the `left` face in the automatic drawing. A reader that needs the face reads it from the file it binds.
-- A group port is a child of its group. A wire attaches to the port cell where the checked line leaves the box. A node port keeps its pin on the node. A bare group end has no dot.
+- A group port is a child of its group. A wire attaches to the port cell of a node port or a group port, where the checked line leaves the box for the last time. A corner under the box is not in the connector.
+  Any other end attaches to the node or the group. The connector paints the dot of a node end, in its own colour. A bare group end has no dot.
 - For a port on a frame, `import-drawio` checks `pg-group` against the input and requires `pg-node` to be absent.
   The parent cell supplies a coordinate origin. A different parent gives a `parent` report. A missing, conflicting
   or changed owner attribute gives a `data` report and the import ignores that drag.
   The importer reads the edited side from the centre of the box on the frame. The exported `pg-side` can be stale.
-  A frame uses `recursiveResize=0`. When the centre stays at the same coordinates relative to the frame,
-  the port follows its carried side on the next render.
+  A frame uses `recursiveResize=0`, and a port keeps its fraction of the frame and its offset: the fraction is the nearest corner of its side, or the
+  middle for a centred port, and the offset is a fixed distance from there in px. When a person changes only the
+  size of the frame, the port follows its carried side on the next render.
   It compares `source` and `target` with the original cell ids to detect a reconnection, including a change
   between two occurrences of one name. The input keeps the link ends and decides which end leaves inward.
   The importer reports a reconnection and requests `auto` for that original link.
 - A group title is the `label` of the group object. There is no `group-title` cell.
 - A link label is the `label` of the link object, or a separate `link-label` cell with `pg-of` for a
-  rotated label or a label of a direct line. The writer adds no generated `tooltip`.
+  rotated label. It stands on its line, so `y` is 0, and `labelAutoRotate` and `exitDx` follow section 3.1. In a link with square corners, draw.io
+  places the corners itself: a turned label on a run straight down between two corners reads from the top to the bottom there, and from the
+  bottom to the top in SVG and PNG. The writer adds no generated `tooltip` to a link.
+- A link has sharp corners, as in its SVG. `edgeStyle` is `orthogonalEdgeStyle` for a line with square corners only, and
+  `none` for a line with no corner or with a slanted run.
+- A group frame has its place in the SVG, also when that is not a whole pixel (section 1).
 - A duo has no frame and no `duo` cell, and no cell has `pg-duo`.
-- The legend cells have the ids `pg:legend:<key>:swatch`, `pg:legend:<key>:icon` and `pg:legend:<key>:label`.
+- The legend is one cell `pg:legend`. A row in it is `pg:legend:<key>:label`, and holds `pg:legend:<key>:swatch` and
+  `pg:legend:<key>:icon`.
   `pg-symbol` on a node has the same value as in section 3, but it does not name these cells.
 - The binding predates group ports. On a sheet with group ports, deleted binding attributes are always data edits.
   On other sheets `import-drawio` reads a file as an export from before the binding when its root has no `pg-schema` and no cell is
@@ -435,6 +482,7 @@ What is different:
   import gives one `origin pg:root` report, whichever way it reads the file. A new cell with a bound `pg-kind` gives
   only its `added` report. The file can be an old export or a new file with deleted binding data, so the comparison
   can report false edits and can miss real ones.
-- The cells of a mesh bus are outside this contract: the trunk, the pieces and the taps have the ids
-  and attributes of the earlier writer (`pg-kind="bus"` on one trunk piece, with a `links` list).
+- The cells of a mesh bus are outside this contract: one `UserObject` with the id of the bus and `pg-kind="bus"`, with a `links`
+  list, the pieces of its trunk in it (`pg:bus:<bus>:trunk:<i>`), its caption in it (`pg:bus:<bus>:caption`), and the taps
+  (`pg:bus:<bus>:tap:<node>`). Each trunk piece and the caption have the same generated `tooltip`.
   A reader must not depend on them. The member links of a bus have no link cell, as in section 5.

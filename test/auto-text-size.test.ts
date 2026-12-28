@@ -58,8 +58,9 @@ function expectEqualExports(d: Drawing) {
 
 /** Where both exports paint each line of a name: the first baseline from the centre of a port box or from the top of
  * a node, and the step between the lines. draw.io 33.0.6 paints plain text in this way, measured in its own SVG export:
- * the step is `round(1.2 size)`, the spacing is cut to a whole number and halved for a centred text, and a text at the
- * top starts 5 px lower. An `offset` of a cell that is not relative moves its text only. */
+ * the step is `round(1.2 size)`, and each spacing is cut to a whole number. A port and a node name are centred, and move
+ * by half of the top spacing less half of the bottom one. An `offset` of a cell that is not relative moves its text
+ * only. */
 function paintedLines(d: Drawing) {
   const all = (xml: string, name: string) => Array.from(new DOMParser().parseFromString(xml, 'text/xml').getElementsByTagName(name)) as XmlElement[];
   const n = (e: XmlElement, key: string) => Number(e.getAttribute(key) ?? 0), svg = new Map<string, number[]>(), drawio = new Map<string, number[]>();
@@ -76,10 +77,11 @@ function paintedLines(d: Drawing) {
     const kind = o.getAttribute('pg-kind')!;
     if (kind !== 'node' && kind !== 'port') continue;
     const style = Object.fromEntries(o.getElementsByTagName('mxCell')[0]!.getAttribute('style')!.split(';').map(part => part.split('=') as [string, string]));
-    const size = Number(style.fontSize), step = Math.round(1.2 * size), top = Math.trunc(Number(style.spacingTop)), lines = o.getAttribute('label')!.split('\n');
+    const size = Number(style.fontSize), step = Math.round(1.2 * size), lines = o.getAttribute('label')!.split('\n');
+    const [top, bottom] = [Math.trunc(Number(style.spacingTop ?? 0)), Math.trunc(Number(style.spacingBottom ?? 0))];
     const geometry = o.getElementsByTagName('mxGeometry')[0]!, offset = geometry.getElementsByTagName('mxPoint')[0];
-    const first = kind === 'port' ? top / 2 + size - 1 - (size + (lines.length - 1) * step) / 2
-      : top + 5 + size - 1 + (offset ? n(offset, 'y') : 0);
+    const centred = (top - bottom) / 2 + size - 1 - (size + (lines.length - 1) * step) / 2;
+    const first = kind === 'port' ? centred : n(geometry, 'height') / 2 + centred + (offset ? n(offset, 'y') : 0);
     if (kind === 'node') {
       const [left, right] = [Math.trunc(Number(style.spacingLeft)), Math.trunc(Number(style.spacingRight))];
       sideways.drawio.set(o.getAttribute('pg-id')!, (style.align === 'left' ? left : (left + n(geometry, 'width') - right) / 2) + (offset ? n(offset, 'x') : 0));

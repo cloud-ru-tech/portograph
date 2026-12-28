@@ -1,0 +1,10 @@
+{
+  "layout": "layout: 1\nnodes:\n  gw: 1 1\n  sw: 2 2\n  srv: 4 2\n  ap: 3 3\n  x1: 2 5\n  x2: 2 6\n  x3: 2 7\nports:\n  sw: N p3 E p2 W p1\n  x1: W eth0\nbuses:\n  mesh: h2 S class sync\nlinks:\n  bent: P W\n  trunk: P P\n  up: E P corner\n  diag: S W direct\n  near: E W\n  far: auto\n",
+  "reports": [
+    "route near: a node or a port at its end changed, and its route does not fit; it keeps only its sides E W, without inline (link-inline: link near: the two ends share no row (4 2 and 3 3), so no straight line joins sides E and W; give one node a span over a row of the other, or use direct)",
+    "auto far: the route from the edge does not pass the layout check (jump-blocked: the first step jumps from h4 to h3 across cells 4 2, but node srv is there; add a via channel so that the link goes around)",
+    "text rack: the text is \"Cabinet\" in drawio; the layout file holds no text, edit the input file",
+    "moved pg:legend:node:router:label: the cell moved in drawio; the import does not read it, code places it"
+  ],
+  "errors": []
+}

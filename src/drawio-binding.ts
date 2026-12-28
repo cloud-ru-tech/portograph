@@ -85,6 +85,15 @@ export function withTooltip(own: Binding, text: string | undefined): Binding {
   return { ...own, tooltip: own['tooltip'] === undefined ? generated : `${own['tooltip']}\n${generated}` };
 }
 
+/**
+ * Adds `tags`, the words that the Tags dialog of draw.io lists, selects and hides: the class tokens of the cell, else
+ * `none` when it is given. draw.io splits the value at each space. An author's `meta: tags` stays, in any letter case.
+ */
+export function withTags(own: Binding, none?: string): Binding {
+  const tags = own['pg-class'] ?? none;
+  return tags === undefined || Object.keys(own).some(key => key.toLowerCase() === 'tags') ? own : { ...own, tags };
+}
+
 /** The name of one link end that does not depend on link order (contract section 2.1, rule 2). */
 export function endpointId(end: Endpoint): string {
   const owner = 'group' in end ? end.group : end.node;

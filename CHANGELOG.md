@@ -15,7 +15,7 @@ workflow uses the section as the text of the GitHub release, and it stops a bump
 
 ## [Unreleased]
 
-## [0.8.1] - 2026-12-27
+## [0.8.1] - 2026-12-28
 
 ### Added
 
@@ -32,6 +32,7 @@ workflow uses the section as the text of the GitHub release, and it stops a bump
 - `--previous` favors the old side and order of each group port. The search can still change either.
 - In TypeScript, `node` can be `undefined` on `ResolvedPortSlot` and on entries in `Geometry.ports` and `Routes.ports`, and `link` on `RouteIssue`. Group-owned ports use `group`.
 - Hand layouts can route `corner` links between group frames and their members. A collapsed corner or a parallel leg whose stroke touches the member's border gives `corner-sides`.
+- Draw.io exports are easier to edit: links follow their groups, groups fold, class names are tags, and icons take new colours. `import-drawio` of 0.8.0 and older cannot read a new hand-layout file; see `docs/drawio-editing.md`.
 
 ### Fixed
 

@@ -222,9 +222,11 @@ describe('the legend cells of a draw.io file', () => {
     expect(cell(root, 'pg-legendSwatch~port:uplink').getAttribute('style')).toContain('fillColor=light-dark(#d6e2f4,');
     const line = cell(root, 'pg-legendSwatch~line:dashed').getAttribute('style')!;
     expect(line).toContain('shape=line;strokeColor=light-dark(#787b8a,#8b8e9b);strokeWidth=1.25;dashed=1;dashPattern=4 4;');
-    // An embedded image has one colour for each mode: the tile is the light one, as the node tiles of the file are.
-    const image = decodeURIComponent(cell(root, 'pg-legendSwatch~symbol:router').getAttribute('style')!);
-    expect(image).toContain('fill="#aa6cc1"');
-    expect(image).not.toContain('light-dark');
+    // A symbol icon swatch is a native vector stencil whose fill and stroke adapt with light-dark() pairs.
+    const symbol = cell(root, 'pg-legendSwatch~symbol:router').getAttribute('style')!;
+    expect(symbol).toContain('shape=stencil(');
+    expect(symbol).toContain('fillColor=light-dark(#aa6cc1,#b68bd5);');
+    expect(symbol).toContain('strokeColor=light-dark(#ffffff,#1c1c24);');
+    expect(symbol).toContain('aspect=fixed;');
   });
 });

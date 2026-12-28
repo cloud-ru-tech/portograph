@@ -71,6 +71,7 @@
     "docs/schema-input.md",
     "docs/schema-layout.md",
     "docs/hand-layout.md",
+    "docs/drawio-editing.md",
     "docs/drawio-import.md",
     "docs/drawio-binding-contract.md",
     "docs/svg-binding-contract.md",

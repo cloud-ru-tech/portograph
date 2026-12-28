@@ -1,0 +1,4 @@
+layout: 1
+nodes: {a: 1 1, b: 1 2}
+ports: {a: E p p#2}
+links: {a.p~b: P W direct}

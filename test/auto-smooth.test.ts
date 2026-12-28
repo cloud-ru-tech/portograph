@@ -36,15 +36,16 @@ describe('clearance checked cubic bends',()=>{
     expect(d).toEqual(before);
   });
 
-  it('exports one editable connector through the checked chords',()=>{
+  it('exports one editable connector through the corner, which draw.io rounds',()=>{
     const d=example(), xml=renderAutoDrawio(d), samples=path(d)!.waypoints;
     expect(xml.match(/ edge="1"/g)).toHaveLength(1);
     // Both ends are dots, which have no cell: the connector ends on the two node cells.
     expect(xml).toContain('source="pg-node~n0" target="pg-node~n1"');
     expect(samples).toContainEqual(p(100,76.75));
-    for (const {x,y} of samples.slice(1,-1))
-      expect(xml).toContain('<mxPoint x="'+(x+40)+'" y="'+(y+60)+'"');
-    expect(xml).not.toContain('<mxPoint x="140" y="160"');
+    // The samples only choose the corner size. The file stores the corner (100,100), moved by the canvas origin.
+    expect(xml.match(/<mxPoint /g)).toHaveLength(1);
+    expect(xml).toContain('<mxPoint x="140" y="160"');
+    expect(xml).toContain('edgeStyle=none;rounded=1;arcSize=60;');
   });
 
   it('leaves straight, duplicate and tiny turns alone',()=>{

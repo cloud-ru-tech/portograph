@@ -30,8 +30,11 @@ for (const fill of [false, true]) it(`keeps an explicit icon and centres the con
   const iconCell = cells.find(n => n.getAttribute('id') === 'pg:icon:database')!;
   expect(iconCell.getAttribute('parent')).toBe('database');
   const bounds = iconCell.getElementsByTagName('mxGeometry')[0]!;
-  expect(Number(bounds.getAttribute('x'))).toBeCloseTo(icon.x - node.box.x);
-  expect(Number(bounds.getAttribute('y'))).toBeCloseTo(icon.y - node.box.y);
+  // The icon hangs from a fraction of the node, and the offset is in px.
+  const offset = bounds.getElementsByTagName('mxPoint')[0]!, n = (e: { getAttribute(key: string): string | null }, key: string) => Number(e.getAttribute(key));
+  expect(bounds.getAttribute('relative')).toBe('1');
+  expect(n(bounds, 'x') * node.box.w + n(offset, 'x')).toBeCloseTo(icon.x - node.box.x);
+  expect(n(bounds, 'y') * node.box.h + n(offset, 'y')).toBeCloseTo(icon.y - node.box.y);
   expect(cells.find(n => n.getAttribute('id') === 'database')!.getAttribute('value')).toBe('Database');
 
   const withoutIcon = structuredClone(geometry);

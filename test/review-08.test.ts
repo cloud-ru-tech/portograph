@@ -1,8 +1,9 @@
 import { readFileSync } from 'node:fs';
-import { DOMParser } from '@xmldom/xmldom';
 import { describe, expect, it } from 'vitest';
 import { checkLayoutText, checkPicture, checkSheet, computeGeometry, parseInput, routeLayout, stringifyLayout } from '../src/index.js';
 import { renderDrawio, renderSvg } from '../src/render/index.js';
+import { makeScene } from '../src/render/scene.js';
+import { Edit } from './drawio-editor.js';
 
 // Regressions for cross-review 08 (.scratch/portograf-v1/reviews/08-review.md); fixtures from 08-out.
 const read = (name: string) => readFileSync(new URL(`./fixtures/review-08/${name}`, import.meta.url), 'utf8');
@@ -13,7 +14,6 @@ async function routed(name: string, inputName = name) {
   expect(c.errors).toEqual([]);
   return { input, resolved: c.resolved!, r: await routeLayout(input, c.resolved!) };
 }
-const cells = (xml: string) => Array.from(new DOMParser().parseFromString(xml, 'text/xml').getElementsByTagName('mxCell'));
 const busLabel = async (name: string) => (await routed(name)).r.routes.buses![0]!.label;
 
 describe('blockers', () => {
@@ -27,31 +27,35 @@ describe('blockers', () => {
   it.each(['mixed-taps', 'all-taps-s'])('B2: %s: draw.io has each tap one time, from its node, at the routed coordinates', async name => {
     const { input, r } = await routed(name);
     const bus = r.routes.buses![0]!;
-    const svgOffset = (() => { const m = /translate\(([\d.-]+) ([\d.-]+)\)/.exec(renderSvg(input, r.geometry, r.routes))!; return [Number(m[1]), Number(m[2])]; })();
-    const all = cells(renderDrawio(input, r.geometry, r.routes));
-    const taps = all.filter(c => c.getAttribute('id')?.startsWith(`pg:bus:${bus.id}:tap:`));
-    expect(taps.map(c => c.getAttribute('source')).sort()).toEqual(bus.taps.map(t => t.node).sort());
-    for (const t of bus.taps) {
-      const cell = taps.find(c => c.getAttribute('source') === t.node)!;
-      const box = r.geometry.nodes.find(n => n.id === t.node)!.box;
-      const style = cell.getAttribute('style')!;
-      const exit = [box.x + Number(/exitX=([\d.e-]+)/.exec(style)![1]) * box.w, box.y + Number(/exitY=([\d.e-]+)/.exec(style)![1]) * box.h];
+    const scene = makeScene(input, r.geometry, r.routes), edit = new Edit(renderDrawio(input, r.geometry, r.routes));
+    const taps = bus.taps.map(t => ({ t, id: `pg:bus:${bus.id}:tap:${t.node}` }));
+    expect(edit.ids().filter(id => id.startsWith(`pg:bus:${bus.id}:tap:`)).sort()).toEqual(taps.map(x => x.id).sort());
+    for (const { t, id } of taps) {
+      const cell = edit.cell(id);
+      expect(cell.getAttribute('source')).toBe(t.port ? `pg:port:${t.port}` : t.node);
+      expect(cell.getAttribute('target')).toBe(bus.id);
+      const exit = edit.end(id, 'exit'), entry = edit.end(id, 'entry'), from = t.from.map((v, i) => v + scene.offset[i]!), to = t.to.map((v, i) => v + scene.offset[i]!);
       // A bare tap starts at its routed point. A tap on a pill starts at the outer edge of the pill (review 10, S2): on
       // the tap, between the routed point and the trunk.
-      if (!t.port) { expect(exit[0]).toBeCloseTo(t.from[0], 9); expect(exit[1]).toBeCloseTo(t.from[1], 9); }
+      if (!t.port) { expect(exit[0]).toBeCloseTo(from[0]!, 9); expect(exit[1]).toBeCloseTo(from[1]!, 9); }
       else {
         const along = t.from[0] === t.to[0] ? 1 : 0, across = 1 - along;
-        expect(exit[across]).toBeCloseTo(t.from[across]!, 9);
-        expect(Math.sign(exit[along]! - t.from[along]!)).toBe(Math.sign(t.to[along]! - t.from[along]!));
-        expect(Math.abs(exit[along]! - t.from[along]!)).toBeLessThan(Math.abs(t.to[along]! - t.from[along]!));
+        expect(exit[across]).toBeCloseTo(from[across]!, 9);
+        expect(Math.sign(exit[along]! - from[along]!)).toBe(Math.sign(to[along]! - from[along]!));
+        expect(Math.abs(exit[along]! - from[along]!)).toBeLessThan(Math.abs(to[along]! - from[along]!));
       }
-      const target = cell.getElementsByTagName('mxPoint')[0]!;
-      expect(Number(target.getAttribute('x'))).toBeCloseTo(t.to[0] + svgOffset[0]!, 9);
-      expect(Number(target.getAttribute('y'))).toBeCloseTo(t.to[1] + svgOffset[1]!, 9);
+      expect(entry[0]).toBeCloseTo(to[0]!, 9);
+      expect(entry[1]).toBeCloseTo(to[1]!, 9);
     }
-    // The trunk cells are the trunk pieces only.
-    const trunk = all.filter(c => c.getAttribute('id')?.startsWith(`pg:bus:${bus.id}:trunk:`));
-    expect(trunk).toHaveLength(bus.trunk.length - 1);
+    // The parts of the bus are the trunk pieces, each on its routed line.
+    const parts = edit.ids().filter(id => id.startsWith(`pg:bus:${bus.id}:trunk:`));
+    expect(parts).toHaveLength(bus.trunk.length);
+    bus.trunk.forEach(([p, q], i) => {
+      const box = edit.box(`pg:bus:${bus.id}:trunk:${i}`);
+      expect(box.x + box.w / 2).toBeCloseTo((p[0] + q[0]) / 2 + scene.offset[0], 9);
+      expect(box.y + box.h / 2).toBeCloseTo((p[1] + q[1]) / 2 + scene.offset[1], 9);
+      expect(Math.max(box.w, box.h)).toBeCloseTo(Math.abs(p[0] - q[0]) + Math.abs(p[1] - q[1]), 9);
+    });
   });
 
   it('B3: a port named W, E, S or N keeps #1 in the canonical text, and the text reads back', () => {

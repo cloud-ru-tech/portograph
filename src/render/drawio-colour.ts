@@ -12,6 +12,16 @@ export function drawioColour(light: string, dark: string = light): string {
 const HEX = /^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i;
 
 /**
+ * A hex colour, or each colour of a pair, with an opacity of 0 to 1 as its last two digits (`#rrggbbaa`). `textOpacity` of
+ * draw.io fades a text with its background; this fades the glyphs only (measured with draw.io 33.0.9, 2026-12-27).
+ */
+export function fadedColour(colour: string, opacity: number): string {
+  if (opacity >= 1) return colour;
+  const alpha = Math.round(Math.max(0, opacity) * 255).toString(16).padStart(2, '0');
+  return colour.replace(/#([0-9a-f]{6}|[0-9a-f]{3})\b/gi, (_, hex: string) => `#${hex.length === 3 ? hex.replace(/./g, '$&$&') : hex}${alpha}`);
+}
+
+/**
  * The value a reader compares: a pair with one value on both sides is that value. A file exported before fixed
  * colours were pairs writes `#c` where a new export writes `light-dark(#c,#c)`; both draw the same.
  */
