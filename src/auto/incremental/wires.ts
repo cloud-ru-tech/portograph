@@ -3,6 +3,7 @@ import { labelSpot } from '../angular.js';
 import { detourScene, span, type DetourScene } from '../detour-scene.js';
 import { crossingSine, enters, isBend } from '../evaluate.js';
 import { center } from '../place.js';
+import { alignLinkLabels } from '../link-labels.js';
 import { expand, overlaps } from '../routing/labels.js';
 import { Heap } from '../routing/search.js';
 import { hits } from '../routing/visibility.js';
@@ -53,8 +54,8 @@ export function drawWire(d: Drawing, cable: Cable, unit: number, work: WireWork,
   const finish = ({ points, price }: Priced): (Priced & { wire: Wire }) | undefined => {
     const wire: Wire = { ...cable, points };
     if (!cable.label) return { points, price, wire };
-    const labelBox = labelSpot(cable.label, points, labelRoom(d, scene, points));
-    return labelBox && { points, price, wire: { ...wire, labelBox } };
+    const labelled = captioned(d, scene, wire);
+    return labelled && { points, price, wire: labelled };
   };
   const priceOf = (points: Point[], chord = false) => {
     let price = 0;
@@ -142,6 +143,17 @@ function edgePrices(scene: DetourScene, cable: Cable, a: Terminal, b: Terminal, 
     });
     return stopped ? Infinity : price;
   };
+}
+
+/** `wire` with a place for its label in `d`, which must not hold it: a level box first, then the places of the label
+ * stage, where a label can turn along its run. */
+export function captioned(d: Drawing, scene: DetourScene, wire: Wire): Wire | undefined {
+  const { points } = wire, { w, h } = wire.label!, labelBox = labelSpot(wire.label!, points, labelRoom(d, scene, points));
+  if (labelBox) return { ...wire, labelBox };
+  // The label stage moves a label from a reserved place, here the middle of the wire. The canvas can still grow.
+  const c = center(hull(points.map(p => ({ ...p, w: 0, h: 0 })))), reserved: Wire = { ...wire, labelBox: { x: c.x - w / 2, y: c.y - h / 2, w, h } };
+  const placed = alignLinkLabels({ ...d, canvas: expand(hull([d.canvas, reserved.labelBox!]), w), links: [...d.links, reserved] }, new Set([wire.id])).links.at(-1)!;
+  return placed === reserved ? undefined : placed;
 }
 
 /** Whether a label box is clear beside a wire: the solids, the borders of frames, the other wires and their labels. */

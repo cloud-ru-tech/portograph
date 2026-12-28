@@ -46,16 +46,19 @@ stdout writes no saved layout, so set `--save-layout` to keep the chain of edits
 - A frame grows when this moves no sibling.
 - A port that gets its first link can change its side or place. The node box can grow for it. The
   centre of the node and the ports with links stay.
-- A node whose new name no longer fits grows about its centre.
-- A changed label, class or colour changes that object only.
+- A node grows about its centre when its new name, or a longer name of one of its ports, no longer fits.
+- A frame grows when its longer title has no free place.
+- A changed class or colour changes that object only. So does a changed label when it has room.
 - A link gets a new route when it is new, when it changed, or when a new or changed object stands on
   its old route.
 - Objects near the edit move when no valid drawing exists with all nodes in place. The layout takes the
   first of these steps that gives a valid drawing:
   1. A box grows together with its linked ports. No node moves.
-  2. One node near the edit takes another place.
-  3. The nodes beside a new or grown box shift aside.
-  4. The frames beside a frame that grows shift too. All in such a frame keeps its relative place.
+  2. The two ends of a link part until its label has room between them. The end that moves takes the
+     objects behind it along, a frame with all that is in it.
+  3. One node near the edit takes another place.
+  4. The nodes beside a new or grown box shift aside.
+  5. The frames beside a frame that grows shift too. All in such a frame keeps its relative place.
 - One node near the edit can also move, or its ports take other sides, for a clear gain.
 
 <!-- CLEAR-GAIN-LIMIT -->

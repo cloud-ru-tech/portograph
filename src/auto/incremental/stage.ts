@@ -17,8 +17,8 @@ export interface Stage {
 }
 /** The freedom of level 2, the smallest first. `ports`: a side with linked ports can move outward with them, while the
  * centre of a node stays. `nodes`: a node can shift aside for a box beside it. `frames`: a frame can too, with all that
- * is in it. */
-export interface Give { ports?: boolean; nodes?: boolean; frames?: boolean }
+ * is in it. `gaps`: the ends of a link can part until its label has room between them. */
+export interface Give { ports?: boolean; nodes?: boolean; frames?: boolean; gaps?: boolean }
 export interface Change { bodies: Body[]; pins: Terminal[] }
 
 export const apply = (stage: Stage, { bodies, pins }: Change): Stage => ({
@@ -93,8 +93,8 @@ export function shift(stage: Stage, id: string, v: { x: number; y: number }): Ch
   return { bodies, pins };
 }
 
-const FACES = ['N', 'S', 'W', 'E'] as const;
-const merge = (a: Change, b: Change): Change => {
+export const FACES = ['N', 'S', 'W', 'E'] as const;
+export const merge = (a: Change, b: Change): Change => {
   const bodies = new Set(b.bodies.map(o => o.id)), pins = new Set(b.pins.map(o => o.id));
   return { bodies: [...a.bodies.filter(o => !bodies.has(o.id)), ...b.bodies], pins: [...a.pins.filter(o => !pins.has(o.id)), ...b.pins] };
 };
@@ -142,12 +142,13 @@ export function rooms(stage: Stage, parent: string | undefined, box: Rect, gap: 
   // Equal motions go by the order of the faces.
   return found.length ? byMotion(stage, found) : reason;
 }
-const byMotion = (stage: Stage, list: Change[]) => list.map((change, i) => ({ change, i, ...motion(stage, change) }))
+/** The changes with the least motion first. */
+export const byMotion = (stage: Stage, list: Change[]) => list.map((change, i) => ({ change, i, ...motion(stage, change) }))
   .sort((a, b) => a.nodes - b.nodes || a.way - b.way || a.i - b.i).map(({ change }) => change);
 
 /** How far each member shifts toward `face` so that `box` keeps `gap` px from all of them. Two members keep the
  * distance that they had, or `gap` when it was larger. */
-function push(members: readonly { b: Body; box: Rect }[], box: Rect, gap: number, face: Face, was?: Rect) {
+export function push(members: readonly { b: Body; box: Rect }[], box: Rect, gap: number, face: Face, was?: Rect) {
   const flat = face === 'W' || face === 'E', sign = face === 'E' || face === 'S' ? 1 : -1, way = new Map<string, number>();
   const at = (r: Rect, d: number): Rect => flat ? { ...r, x: r.x + sign * d } : { ...r, y: r.y + sign * d };
   /** The shift of `r` that puts it `room` px beyond `wall`. */

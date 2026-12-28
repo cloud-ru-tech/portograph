@@ -50,6 +50,27 @@ function around(stage: Stage, parent: string | undefined, box: Rect, self: strin
   return typeof free === 'string' ? free : free[0]!;
 }
 
+/** The frame with a place for its new title. In this order: clear of everything; on straight links, which can run behind a
+ * title; beside all of it in a frame that grows; on any link, which then gets another route. */
+function frameTitle(stage: Stage, frame: Body, links: readonly Wire[], was: Rect): Change | undefined {
+  const boxes = [...membersOf(stage, frame.id).map(b => outline(stage, b)), ...stage.pins.values()], t = frame.titleBox;
+  const runs = (list: readonly Wire[]) => list.flatMap(w => w.points.slice(1).map((b, i) => ({ a: w.points[i]!, b })));
+  if (!boxes.some(r => overlaps(expand(t, 3), r)) && t.x >= frame.x + 6 && right(t) <= right(frame) - 6) return { bodies: [frame], pins: [] };
+  const fit = (body: Body, list: readonly Wire[]) => { const copy = { ...body }; return fitTitle(copy, runs(list), boxes) ? copy : undefined; };
+  const bent = links.filter(w => w.points.length > 2), place = fit(frame, links) ?? fit(frame, bent);
+  if (place) return { bodies: [place], pins: [] };
+  // A deeper title strip first, then a wider frame.
+  const low = t.y + t.h / 2 > frame.y + frame.h / 2, near = boxes.filter(r => overlaps(expand(t, 4), r));
+  const deep = Math.ceil(Math.max(0, ...near.map(r => low ? bottom(r) - t.y : bottom(t) - r.y)) + 4);
+  for (const by of [low ? { S: deep } : { N: deep }, ...[0.25, 0.5, 1].flatMap(part => [{ E: Math.ceil(part * (t.w + 12)) }, { W: Math.ceil(part * (t.w + 12)) }])]) {
+    const change = stretch(stage, frame, by), next = apply(stage, change), wider = fit(change.bodies[0]!, links) ?? fit(change.bodies[0]!, bent);
+    const outer = wider && around(next, frame.parent, outline(next, wider), frame.id, was);
+    if (outer && typeof outer !== 'string') return { bodies: [...outer.bodies, wider], pins: [...change.pins, ...outer.pins] };
+  }
+  const over = fit(frame, []);
+  return over && { bodies: [over], pins: [] };
+}
+
 /** The standing part of `old`. An item in `released` gives up its place, with everything in it. `give` is the freedom of
  * the others (level 2). */
 export function keepPrevious(net: Network, old: Drawing, match: Match, released: ReadonlySet<string>, give?: Give): Kept {
@@ -96,8 +117,10 @@ export function keepPrevious(net: Network, old: Drawing, match: Match, released:
   // A box whose content no longer fits grows about its middle; its ports go with their sides.
   for (const item of items) {
     const body = stage.bodies.get(item.id), was = match.bodies.get(item.id);
-    if (!body || !was || (was.title.w === body.title.w && was.title.h === body.title.h)) continue;
-    const own = pinsOf(stage, body.id), node = body.kind === 'node';
+    if (!body || !was) continue;
+    // A longer port name can meet the name of the node too.
+    const own = pinsOf(stage, body.id), node = body.kind === 'node', met = node && own.some(p => p.kind === 'named' && overlaps(p, body.titleBox));
+    if (!met && was.title.w === body.title.w && was.title.h === body.title.h) continue;
     // The old box first: the name stays where it was, or it moves between the ports.
     const place = node ? [body.titleBox, seatedName(body, own)].find(r => nameClear(body, r, own)) : undefined;
     if (place) { stage = apply(stage, { bodies: [{ ...body, titleBox: place }], pins: [] }); continue; }
@@ -113,9 +136,10 @@ export function keepPrevious(net: Network, old: Drawing, match: Match, released:
     const next = stage.bodies.get(item.id)!, copy = { ...next };
     if (node) copy.titleBox = seatedName(next, pinsOf(stage, item.id));
     else if (item.kind === 'group') {
-      const boxes = [...membersOf(stage, item.id), ...stage.pins.values()], runs = old.links.flatMap(w => w.points.slice(1).map((b, i) => ({ a: w.points[i]!, b })));
-      if (boxes.some(r => overlaps(expand(copy.titleBox, 3), r)) || copy.titleBox.x < copy.x + 6 || right(copy.titleBox) > right(copy) - 6)
-        if (!fitTitle(copy, runs, boxes)) refused.push(`The title of group ${item.id} has no free place`);
+      const fitted = frameTitle(stage, copy, old.links, outline(stage, body));
+      if (!fitted) { refused.push(`The title of group ${item.id} has no free place`); continue; }
+      stage = apply(stage, fitted);
+      continue;
     }
     stage = apply(stage, { bodies: [copy], pins: [] });
   }
@@ -124,8 +148,13 @@ export function keepPrevious(net: Network, old: Drawing, match: Match, released:
   for (const pin of net.pins) {
     const body = stage.bodies.get(pin.owner), was = match.pins.get(pin.id), now = stage.pins.get(pin.id);
     if (!body) continue;
-    const fits = now && onFace(now, body, eps) && !overlaps(now, body.titleBox) &&
-      ((now.w === was!.w && now.h === was!.h) || !pinsOf(stage, body.id).some(p => p.id !== pin.id && overlaps(p, now)));
+    const same = now && now.w === was!.w && now.h === was!.h;
+    let fits = now && onFace(now, body, eps) && !overlaps(now, body.titleBox) && (same || !pinsOf(stage, body.id).some(p => p.id !== pin.id && overlaps(p, now)));
+    if (fits && !same) {
+      // A longer name can reach out of the frame, or to a neighbour.
+      const box = outline(stage, body), grown = around(stage, body.parent, box, body.id, hull([body, ...pinsOf(stage, body.id).filter(p => p.id !== pin.id), was!]));
+      if (typeof grown === 'string') fits = false; else stage = apply(stage, grown);
+    }
     if (fits && !(pin.active && !was!.active)) continue;
     if (was) ports.set(pin.id, fits ? 'spare' : 'edited');
     loose.push({ pin, ...(now ? { old: now } : {}) });
@@ -147,6 +176,8 @@ export function keepPrevious(net: Network, old: Drawing, match: Match, released:
     const centred = was.outerEnds && !((was.outerEnds === 'to' || takesOuterEnd(a!)) && (was.outerEnds === 'from' || takesOuterEnd(b!)));
     if (centred) { links.set(link.id, 'edited'); }
     const label = link.label && was.label && link.label.w === was.label.w && link.label.h === was.label.h;
+    // The old route can stay, but the new label needs a place beside it.
+    if (link.label && !(label && was.labelBox)) links.set(link.id, 'edited');
     wires.push({ ...link, points: centred ? centredPoints(was, from, to) : was.points, ...(label && was.labelBox ? { labelBox: was.labelBox } : {}),
       ...(label && was.labelSegment !== undefined ? { labelSegment: was.labelSegment } : {}), ...(was.trace !== undefined && was.primary === link.primary ? { trace: was.trace } : {}),
       ...(was.outerEnds && !centred ? { outerEnds: was.outerEnds } : {}) });

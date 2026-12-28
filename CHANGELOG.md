@@ -17,7 +17,7 @@ workflow uses the section as the text of the GitHub release, and it stops a bump
 
 ### Added
 
-- Add `--incremental` (API: `incremental`) to draw an edited topology on the `--previous` drawing, where the other objects keep their places. When no valid drawing keeps them, it writes no file; `--allow-full` permits a full layout.
+- Add `--incremental` (API: `incremental`) to draw an edited topology on the `--previous` drawing, where the other objects keep their places as far as possible. When it finds no valid drawing, it writes no file; `--allow-full` permits a full layout.
 
 ## [0.8.1] - 2026-12-28
 

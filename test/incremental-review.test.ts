@@ -1,4 +1,5 @@
 // Corrections from the review of the incremental layout: each test failed before its correction.
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import {
   autoLayout, autoLayoutParallel, evaluate, linkIds, makeNetwork, parseTopology, renderAutoSvg, restoreFinalLayout, saveAutoLayout, score, stringifyInput,
@@ -54,6 +55,43 @@ describe('a node with another name', () => {
     expect(report.resized.map(r => r.id)).toEqual(['a']);
     // The name, the inner half of the one port, 3 px on each side, and less than 2 px of rounding.
     expect(body.w - body.title.w - port.w / 2).toBeLessThan(8);
+  });
+});
+
+describe('a longer name', () => {
+  const frames = 'groups: {g: {label: Left}, h: {label: Right}}\nnodes: {a: {group: g, ports: [p]}, b: {group: h}}\nlinks: [[a.p, b, {id: ab}]]';
+  it('of a port keeps the port in the frame', () => {
+    const { drawing } = redraw(doc(frames.replace('[p]', '[{name: p, label: Ethernet1/49}]')), first(doc(frames)));
+    const frame = drawing.items.find(b => b.id === 'g')!, port = drawing.pins.find(p => p.id === 'a.p')!;
+    expect(port.x + port.w).toBeLessThanOrEqual(frame.x + frame.w);
+  });
+  it('of a port grows the box, and the port keeps its side', () => {
+    const d = doc(frames), { drawing } = redraw(doc(frames.replace('[p]', '[{name: p, label: Ethernet1/49}]')), first(d)), side = (at: Drawing) => at.pins.find(p => p.id === 'a.p')!.side;
+    expect(side(drawing)).toBe(side(autoLayout(d).recommended.drawing));
+    expect(wire(drawing, 'ab').points).toHaveLength(2);
+  });
+  it('of a group finds a place in a deeper title strip', () => {
+    const sheet = parseTopology(readFileSync('goldens/synthetic/a-ring-closes-above-its-row.yaml', 'utf8')), next = structuredClone(sheet), previous = first(sheet);
+    next.groups.row!.label = 'Row and the other place';
+    const { report } = redraw(next, previous), [grown] = report.resized;
+    expect(report).toMatchObject({ level: 1, movedNodes: [], reroutedLinks: [], resized: [{ id: 'row' }] });
+    expect(grown!.to.w - grown!.from.w).toBeLessThan(10);
+  });
+});
+
+describe('a link with a new label', () => {
+  const text = 'groups: {g: {label: Left}, h: {label: Right}}\nnodes: {a: {group: g}, b: {group: h}, c: {group: h}}\nlinks: [[a, b, {id: ab}], [b, c, {id: bc}]]', previous = first(doc(text));
+  it('opens the gap for the label with one short move, and the label crosses no frame border', () => {
+    const { report, drawing } = redraw(doc(text.replace('id: ab', 'id: ab, label: primary uplink')), previous), { labelBox } = wire(drawing, 'ab');
+    expect(report).toMatchObject({ level: 2, crossings: { before: 0, after: 0 } });
+    expect(report.movedNodes).toHaveLength(1);
+    expect(report.movedNodes[0]!.distance).toBeLessThan(labelBox!.w);
+    expect(wire(drawing, 'ab').points).toHaveLength(2);
+  });
+  it('moves nothing when the label has room beside the old route', () => {
+    const { report, drawing } = redraw(doc(text.replace('id: ab', 'id: ab, label: up')), previous);
+    expect(report).toMatchObject({ level: 0, movedNodes: [], reroutedLinks: [] });
+    expect(wire(drawing, 'ab').labelBox).toBeDefined();
   });
 });
 

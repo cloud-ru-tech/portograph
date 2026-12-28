@@ -6,7 +6,7 @@ import { createHash } from 'node:crypto';
 
 /** The kinds of edit, in report order. */
 export const EDITS = ['add-leaf-1', 'add-leaf-2', 'remove-leaf', 'remove-hub', 'add-link', 'remove-link',
-  'add-group', 'add-duo', 'regroup', 'rename-short', 'rename-long', 'reverse-link', 'remove-parallel'];
+  'add-group', 'add-duo', 'regroup', 'rename-short', 'rename-long', 'reverse-link', 'remove-parallel', 'label-link', 'rename-group', 'rename-port'];
 
 /** A sequence of numbers from 0 to 1 that depends on `seed` only. */
 export function seeded(seed) {
@@ -177,6 +177,27 @@ export function edited(source, kind, seed, ids) {
     const i = pick(random, parallel);
     dropLinks(doc, new Set([i]), ids);
     return { doc, target: ids[i] };
+  }
+  if (kind === 'rename-group') {
+    const groups = Object.keys(doc.groups).sort();
+    if (groups.length === 0) return undefined;
+    const id = pick(random, groups);
+    doc.groups[id].label = `${doc.groups[id].label ?? id} and the other place`;
+    return { doc, target: `${id} to ${doc.groups[id].label}` };
+  }
+  if (kind === 'rename-port') {
+    const ported = nodes.filter((id) => doc.nodes[id].ports.length > 0);
+    if (ported.length === 0) return undefined;
+    const id = pick(random, ported), port = pick(random, doc.nodes[id].ports);
+    port.label = 'Ethernet1/49';
+    return { doc, target: `${id}.${port.name} to ${port.label}` };
+  }
+  if (kind === 'label-link') {
+    // Any link: a first label, or a longer one.
+    if (doc.links.length === 0) return undefined;
+    const i = Math.min(doc.links.length - 1, Math.floor(random() * doc.links.length)), link = doc.links[i];
+    link.label = link.label === undefined ? 'primary uplink' : `${link.label} primary`;
+    return { doc, target: `${ids[i]} as ${link.label}` };
   }
   if (doc.links.length < 2) return undefined;
   const at = Math.min(doc.links.length - 1, Math.floor(random() * doc.links.length));

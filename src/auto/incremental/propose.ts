@@ -1,5 +1,4 @@
 import { frameEnds } from '../../attachment.js';
-import { labelSpot } from '../angular.js';
 import { enters, eps } from '../box.js';
 import { chordHalos } from '../direct-lines.js';
 import { separation } from '../frames.js';
@@ -9,13 +8,14 @@ import { compose, evaluate, extendTraces, type Metrics } from '../evaluate.js';
 import { alignLinkLabels } from '../link-labels.js';
 import { center } from '../place.js';
 import { expand, overlaps } from '../routing/labels.js';
+import { openings } from './gap.js';
 import type { Kept } from './keep.js';
 import type { Match } from './match.js';
 import type { LinkCause, PortCause } from './report.js';
 import { inLine, seatOptions, segment, type Aim } from './seats.js';
 import { apply, GAPS, holds, hull, membersOf, motion, outline, pinsOf, rooms, type Stage } from './stage.js';
 import { lineFault, seatUnit, spotsFor, unitOf, violation, type Far, type Unit } from './units.js';
-import { drawWire, fits, labelRoom, type WireWork } from './wires.js';
+import { captioned, drawWire, fits, type WireWork } from './wires.js';
 import type { Body, Drawing, Network, Pin, Point, Terminal, Wire } from '../types.js';
 
 /** The places of one new object, and the seats of one port, that a search tries. */
@@ -94,6 +94,11 @@ export function propose({ net, old, match, kept, units, released, unit, outward,
     const [variant, turned] = variantOf(u), seated = settle(stage, u, seatUnit(net, u, farOf(u), moves ? center(stage.bodies.get(u.root.id)!) : spots.get(u.root.id)!, variant, turned));
     if (typeof seated !== 'string') stage = seated;
   }
+  // The last way of each link is to stay: another way can already give its label the room.
+  if (stage.give?.gaps) for (const link of net.links) if (kept.links.has(link.id)) {
+    const ways = openings(stage, link), way = ways.length ? picked('gap ' + link.id, [...ways, { bodies: [], pins: [] }]) : undefined;
+    if (way) stage = apply(stage, way);
+  }
   const missed = violation(stage);
   if (missed) return { errors: [missed] };
   return connect(net, old, match, kept, units, centreTitles(old, stage), unit, wireWork, ports);
@@ -169,8 +174,8 @@ function connect(net: Network, old: Drawing, match: Match, kept: Kept, units: re
     const w = wires.get(link.id);
     if (!w || !link.label || w.labelBox) continue;
     const d = draw(), others = { ...d, links: d.links.filter(l => l.id !== w.id) };
-    const labelBox = labelSpot(link.label, w.points, labelRoom(others, detourScene(others), w.points));
-    if (labelBox) wires.set(w.id, { ...w, labelBox }); else wires.delete(w.id);
+    const labelled = captioned(others, detourScene(others), w);
+    if (labelled) wires.set(w.id, labelled); else wires.delete(w.id);
     links.set(link.id, 'edited');
   }
   const place = new Map(scene.pins.map(p => [p.id, center(p)]));

@@ -15,8 +15,8 @@ const NEIGHBOURS = 4;
 
 /** The standing nodes round an edit. `touched`: a link of them, a port or a neighbour on a link is new, changed or gone, or
  * their places break a placement relation.
- * `beside`: the other nodes in the group of a touched or a new node. */
-export interface Nearby { touched: string[]; beside: string[] }
+ * `beside`: the other nodes in the group of a touched or a new node. `labels`: a link that needs a route has a label. */
+export interface Nearby { touched: string[]; beside: string[]; labels: boolean }
 
 export function nearby(net: Network, old: Drawing, match: Match, kept: Kept): Nearby {
   const items = new Map(net.items.map(b => [b.id, b])), stands = (id: string) => items.get(id)?.kind === 'node' && match.bodies.has(id);
@@ -35,21 +35,23 @@ export function nearby(net: Network, old: Drawing, match: Match, kept: Kept): Ne
   const known = new Set(touched);
   const beside = net.items.filter(b => stands(b.id) && !known.has(b.id) && b.parent !== undefined && groups.has(b.parent)).map(b => ({ id: b.id, way: away(b.id) }))
     .sort((a, b) => a.way - b.way || (a.id < b.id ? -1 : 1)).map(b => b.id);
-  return { touched: touched.slice(0, TOUCHED), beside: beside.slice(0, NEIGHBOURS) };
+  return { touched: touched.slice(0, TOUCHED), beside: beside.slice(0, NEIGHBOURS), labels: net.links.some(l => l.label && kept.links.has(l.id)) };
 }
 
 /** The steps of a repair, the smallest change first. The searches of one step are compared; the first step with a valid
  * drawing ends the repair. */
-export function repairs({ touched, beside }: Nearby): Relax[][] {
+export function repairs({ touched, beside, labels }: Nearby): Relax[][] {
   const none = new Set<string>();
   return [
     // The boxes grow with their linked ports. No node moves.
     [{ released: none, give: { ports: true } }],
+    // The two ends of a link part for its label. The objects behind them keep their rows.
+    ...(labels ? [[{ released: none, give: { ports: true, gaps: true } }]] : []),
     // One node looks for another place.
     [...touched, ...beside].map(id => ({ released: new Set([id]), give: { ports: true } })),
     // The nodes beside a new or a grown box shift aside, as a row does.
     [{ released: none, give: { ports: true, nodes: true } }],
     // The frames beside a frame that grows shift too, each with all that is in it.
-    [{ released: none, give: { ports: true, nodes: true, frames: true } }],
+    [{ released: none, give: { ports: true, nodes: true, frames: true, gaps: true } }],
   ];
 }
