@@ -1232,8 +1232,9 @@ better drawing. When the first drawing fails, each step (growth, place, seat, re
 `mend.ts` corrects them together: faults that share no choice each walk through their own changes, one drawing tries the next
 change of all of them, and a change that removes its fault stays. The number of complete drawings has a fixed bound (R4). Level 1
 keeps each old node. A box grows on the sides without linked ports (`growths`); a port that gets its first link holds no side
-and takes its seat after that. A list of places, growths, seats or label gaps is cut to its best
-entries only after the required relations of each one are known (`eligible`, `spotsFor`). When an object of the edit has no place
+and takes its seat after that. A list of growths, seats or label gaps starts with the
+choices that break no required relation, and some of the others stay behind them: such a choice can hold the relation after another
+box grows too (`eligible`). A place must meet the required relations before the list of places is cut (`spotsFor`). When an object of the edit has no place
 beside the others that meets every condition, one more search of level 1 looks at all
 free room of its frame (`anywhere`). The result is that drawing, or one of level 2 that moves less and leaves alone all that the author
 did not change (`leavesAlone`), and keeps the preferred relations of the first one. When level 1 has no

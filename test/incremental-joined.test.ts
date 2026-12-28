@@ -6,6 +6,7 @@ import { autoLayout, linkIds, parseTopology, placementReport, restoreFinalLayout
 import { makeNetwork } from '../src/auto/index.js';
 import { levelOne } from '../src/auto/incremental/index.js';
 import { matchPrevious } from '../src/auto/incremental/match.js';
+import { eligible } from '../src/auto/incremental/stage.js';
 import { linkContent, orderForSearch } from '../src/auto/order.js';
 import type { InputDocument } from '../src/schema.js';
 import type { Drawing } from '../src/auto/types.js';
@@ -134,6 +135,32 @@ describe('a required relation and a list that a search cuts to its best entries'
     const { report } = redraw(doc(text(`, {label: "${Array(24).fill('x').join('\\n')}"}`)), saveAutoLayout(d, drawn(d)));
     expect(report.level).toBe(2);
     expect(report.movedNodes.map(n => n.id)).toEqual(['b', 'e']);
+  });
+  // Each box alone breaks the row when it grows to one side, and only the same growth of both leaves the node below in its place.
+  describe.each([['b', ['a', 'b']], ['b', ['b', 'a']], ['a', ['a', 'b']], ['a', ['b', 'a']]] as const)('two boxes of a row grow away from the node below %s, in the file order %s', (low, order) => {
+    const sheet = (lines: number, more: string, links: string) => {
+      const node = (id: string) => `${id}: {${lines ? `label: "${Array.from({ length: lines }, (_, i) => id.toUpperCase() + (i + 1)).join('\\n')}", ` : ''}ports: [p]}`;
+      return doc(`sheet: {flow: TB}\nnodes: {${order.map(node).join(', ')}, c: {}${more}}\nlinks: [${links}]\nplacement: [{sameRow: [a, b]}, {above: [${low}, c]}]`);
+    };
+    const still = ({ report, drawing }: ReturnType<typeof redraw>, d: InputDocument) => {
+      expect(report).toMatchObject({ level: 1, reroutedLinks: [] });
+      expect(report.movedNodes.map(n => n.id)).toEqual(['a', 'b']);
+      // An idle port goes with the side of its box. A linked one stays.
+      expect(report.movedPorts.filter(p => p.cause !== 'grown')).toEqual([]);
+      expect(placementReport(d, drawing).every(r => r.held)).toBe(true);
+    };
+    const start = sheet(0, ', d: {}', ''), next = sheet(8, '', '');
+    it('when only the names change', () => { still(redraw(next, redraw(sheet(0, '', ''), saveAutoLayout(start, drawn(start))).saved), next); });
+    it('when a node goes in the same edit', () => { still(redraw(next, saveAutoLayout(start, drawn(start))), next); });
+    it('when a port has a link to the node below', () => { const was = sheet(0, '', `[${low}.p, c]`), now = sheet(3, '', `[${low}.p, c]`); still(redraw(now, saveAutoLayout(was, drawn(was))), now); });
+  });
+  it('puts the choices that hold it first and keeps at least two of the others', () => {
+    const d = doc('nodes: {a: {}, b: {}}\nlinks: []\nplacement: [{above: [a, b]}]'), old = drawn(d), net = orderForSearch(makeNetwork(d)), stage = { net, bodies: new Map(old.items.map(b => [b.id, b])), pins: new Map(), wires: [] }, a = old.items.find(b => b.id === 'a')!;
+    // Down by 1 000 px the box is below `b`.
+    const order = (limit: number, ...ways: number[]) => eligible(stage, ways.map(way => ({ bodies: [{ ...a, y: a.y + way }], pins: [], way })), limit).map(c => c.way);
+    expect(order(4, 1000, -1, 1001, -2)).toEqual([-1, -2, 1000, 1001]);
+    expect(order(2, -1, -2, -3, 1000, 1001, 1002)).toEqual([-1, -2, 1000, 1001]);
+    expect(order(3, 1000, 1001, 1002, 1003, -1)).toEqual([-1, 1000, 1001, 1002]);
   });
 });
 

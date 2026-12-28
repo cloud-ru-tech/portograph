@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { autoLayout, linkIds, parse, stringifyInput } from '../../src/index.js';
+import { autoLayout, linkIds, parse, placementReport, stringifyInput } from '../../src/index.js';
 import { EDITS, JOINS, edited } from '../../scripts/edit-lib.mjs';
 
 // A sheet with a place for every edit: names that can be shorter, and two parallel links.
@@ -34,5 +34,13 @@ describe('the edits of the edit corpus', () => {
     expect(next.nodes.added!.group).toBe(doc.nodes[gone!]!.group);
     const [upper, lower] = above.map((id) => drawing.items.find((b) => b.id === (id === 'added' ? gone : id))!);
     expect(upper!.y + upper!.h).toBeLessThanOrEqual(lower!.y);
+  });
+  it.each(['rename-pair', 'rename-three'])('%s asks for relations that the drawing meets, and gives two of the nodes longer names', (kind) => {
+    expect(edited(doc, kind, 'seed', linkIds(doc))).toBeUndefined();
+    const { doc: next } = edited(doc, kind, 'seed', linkIds(doc), drawing)!, now = Object.keys(next.nodes).filter((id) => next.nodes[id]!.label !== doc.nodes[id]!.label), added = next.placement!.slice(doc.placement?.length ?? 0);
+    expect(now).toHaveLength(2);
+    expect(added).toHaveLength(kind === 'rename-pair' ? 1 : 2);
+    expect(placementReport({ ...doc, placement: next.placement }, drawing).every((relation) => relation.held)).toBe(true);
+    expect(new Set(added.flatMap((relation) => ('above' in relation ? relation.above : relation.sameRow))).size).toBe(kind === 'rename-pair' ? 2 : 3);
   });
 });

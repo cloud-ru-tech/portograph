@@ -103,7 +103,7 @@ export function propose({ net, old, match, kept, units, released, anywhere, unit
   // Linked ports first: an idle one takes the room that stays.
   const loose = [...kept.loose].sort((a, b) => Number(b.pin.active) - Number(a.pin.active));
   for (const { pin, old: was } of loose) {
-    const body = stage.bodies.get(pin.owner)!, options = eligible(stage, seatOptions(stage, body, pin, aimsOf(pin), unit, outward, was), o => ({ bodies: o.bodies, pins: [...o.pins, o.seat, ...o.yielded] })).slice(0, pin.active ? SEATS : 1);
+    const body = stage.bodies.get(pin.owner)!, options = eligible(stage, seatOptions(stage, body, pin, aimsOf(pin), unit, outward, was), pin.active ? SEATS : 1, o => ({ bodies: o.bodies, pins: [...o.pins, o.seat, ...o.yielded] }));
     const option = pin.active ? picked('seat ' + pin.id, options) : options[0];
     if (!option) {
       const linked = pinsOf(stage, body.id).filter(p => p.active).map(p => p.id);

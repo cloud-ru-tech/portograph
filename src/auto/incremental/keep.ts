@@ -100,7 +100,7 @@ function fitted(stage: Stage, body: Body, links: readonly Wire[]): Change[] | st
     const middle = wide ? { ...b, titleBox: { ...b.titleBox, x: b.x + (b.w - b.titleBox.w) / 2 } } : b;
     return frameTitles(next, middle, links, was).map(title => merge(change, title));
   });
-  return found.length ? eligible(stage, found).slice(0, GROWTHS) : `The title of group ${body.id} has no free place`;
+  return found.length ? [...eligible(stage, found, GROWTHS)] : `The title of group ${body.id} has no free place`;
 }
 /** The standing part of `old`. An item in `released` gives up its place, with everything in it. `give` is the freedom of
  * the others (level 2), `firm` the lack of any (after a removal). `pick` chooses one of the ways to grow a box. */

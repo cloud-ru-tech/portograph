@@ -103,12 +103,15 @@ export function violations({ net, bodies, pins }: Stage): { ids: readonly string
   return relations?.requirements.flatMap(r => { const error = placementErrors({ ...relations, requirements: [r] }, scene).find(isViolation); return error ? [{ ids: r.ids, error }] : []; }) ?? [];
 }
 
-/** The changes that break no required relation, or all of them when each one breaks one. A list goes through here before
- * the cut to its best entries: a relation is a condition and no price. */
-export function eligible<T extends Change>(stage: Stage, list: readonly T[], done: (change: T) => Change = change => change): readonly T[] {
-  if (!stage.net.relations?.requirements.length || list.length < 2 || violation(stage)) return list;
-  const good = list.filter(change => !violation(apply(stage, done(change))));
-  return good.length ? good : list;
+/** The choices that break a relation now and stay in each list at least. */
+const LATER = 2;
+/** `list` for the search, the best first: at most `limit` choices that break no required relation, then the others of its first
+ * `limit` choices and at least `LATER` of them. A choice that breaks a relation can hold it after another box of the relation
+ * grows or moves too, so the relation gives the order here and refuses nothing. The final drawing has the full check. */
+export function eligible<T extends Change>(stage: Stage, list: readonly T[], limit: number, done: (change: T) => Change = change => change): readonly T[] {
+  if (!stage.net.relations?.requirements.length || list.length < 2) return list.slice(0, limit);
+  const good = new Set(list.filter(change => !violation(apply(stage, done(change))))), others = list.filter(change => !good.has(change));
+  return [...[...good].slice(0, limit), ...others.filter((change, i) => i < LATER || list.indexOf(change) < limit)];
 }
 
 /** The parts of a growth that the left or the upper side takes, the best first. Two equal parts keep the centre. */

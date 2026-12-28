@@ -39,7 +39,7 @@ export function openings(stage: Stage, link: Cable): Change[] {
   if (pieces.some(piece => piece.room >= need)) return [];
   const ahead: Face = flat ? (sign > 0 ? 'E' : 'W') : sign > 0 ? 'S' : 'N', opposite = ({ N: 'S', S: 'N', E: 'W', W: 'E' } as const)[ahead];
   const free: Stage = { ...stage, give: { ports: true, nodes: true, frames: true } };
-  return eligible(stage, byMotion(stage, pieces.flatMap(({ id, back, room }) => part(free, id, back ? opposite : ahead, Math.ceil(need - room)) ?? []))).slice(0, WAYS);
+  return [...eligible(stage, byMotion(stage, pieces.flatMap(({ id, back, room }) => part(free, id, back ? opposite : ahead, Math.ceil(need - room)) ?? [])), WAYS)];
 }
 
 /** `id` goes `way` px toward `face`, and pushes the members of its frame that stand there. */
