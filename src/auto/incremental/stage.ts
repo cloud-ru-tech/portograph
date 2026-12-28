@@ -1,4 +1,3 @@
-import { frameEnds } from '../../attachment.js';
 import { eps } from '../box.js';
 import { GAP, PAD } from '../grid/layout.js';
 import { separation } from '../frames.js';
@@ -35,7 +34,6 @@ export const pinsOf = (stage: Stage, owner: string) => [...stage.pins.values()].
 /** A body with its terminals. */
 export const outline = (stage: Stage, body: Body): Rect => hull([body, ...pinsOf(stage, body.id)]);
 export const membersOf = (stage: Stage, parent: string | undefined) => [...stage.bodies.values()].filter(b => b.parent === parent);
-export const drawnEnds = (stage: Stage) => frameEnds(stage.net.items);
 
 /** The distances, in px, that a new box keeps from its neighbours, best first: the gap of an ordinary placement, then
  * two smaller ones for a full frame. The least one leaves room for a link with its clearance on both sides. */
