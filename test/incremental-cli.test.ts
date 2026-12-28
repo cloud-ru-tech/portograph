@@ -71,6 +71,19 @@ describe('portograph with --incremental', { timeout: 120000 }, () => {
     }
   });
 
+  it('warns when the crossings rise much', () => {
+    // A full mesh is one bus. Without one of its links it is many single links.
+    const ids = ['m1', 'm2', 'm3', 'm4', 'm5', 'm6', 'm7'], links = ids.flatMap((a, i) => ids.slice(i + 1).map(b => `  - [${a}, ${b}, {class: sync}]`));
+    const sheet = (list: string[]) => 'portograph: 3\nnodes:\n' + ids.map(id => `  ${id}: {}\n`).join('') + 'placement:\n  - {sameRow: [' + ids.join(', ') + ']}\nlinks:\n' + list.join('\n') + '\n';
+    writeFileSync(path('mesh.yaml'), sheet(links));
+    writeFileSync(path('open.yaml'), sheet(links.slice(1)));
+    ok(['layout', 'mesh.yaml', '-o', 'mesh.json']);
+    const lines = events(ok(['render', 'open.yaml', '--previous', 'mesh.json', '--incremental', '--diagnostics', 'json', '-o', 'open.svg']).stderr);
+    const warning = lines.find(line => line.code === 'INCREMENTAL_CROSSINGS'), report = lines.find(line => line.kind === 'incremental');
+    expect(warning).toMatchObject({ severity: 'warning', message: expect.stringContaining(`from ${report.crossings.before} to ${report.crossings.after}`) });
+    expect(report.warning).toBeDefined();
+  });
+
   it('writes one report line with --diagnostics json', () => {
     const lines = events(ok(edit('after.yaml', '--diagnostics', 'json', '-o', 'json.svg')).stderr);
     const reports = lines.filter(line => line.kind === 'incremental');

@@ -30,7 +30,8 @@ stdout writes no saved layout, so set `--save-layout` to keep the chain of edits
 ## What stays
 
 - A node that was in the previous drawing keeps its centre.
-- A group frame keeps its place. After a removal the gap stays, and no frame shrinks.
+- A group frame keeps its place. After a removal the gap stays, and no frame shrinks. The title of a
+  frame that grew goes back to the middle when it stood there before and the place is free.
 - A port with a link keeps its side and place.
 - A link that the edit does not touch keeps its route. It keeps its colour when the colour rule
   permits it.
@@ -40,7 +41,8 @@ stdout writes no saved layout, so set `--save-layout` to keep the chain of edits
 ## What can change
 
 - A new node or group takes free space near its neighbours.
-- A new port takes a free place on its node. The node box can grow for it.
+- A new port takes a free place on its node. The node box can grow for it. An idle port, one without
+  a link, can give its place to it.
 - A frame grows when this moves no sibling.
 - A port that gets its first link can change its side or place. The node box can grow for it. The
   centre of the node and the ports with links stay.
@@ -48,12 +50,25 @@ stdout writes no saved layout, so set `--save-layout` to keep the chain of edits
 - A changed label, class or colour changes that object only.
 - A link gets a new route when it is new, when it changed, or when a new or changed object stands on
   its old route.
-- Nearby nodes move when no valid drawing exists with all nodes in place. The layout first tries the
-  nodes next to the edit, then their group, then a shift of sibling frames.
-- Nearby nodes also move for a clear gain, when this removes crossings or a long detour beyond a set
-  limit.
+- Objects near the edit move when no valid drawing exists with all nodes in place. The layout takes the
+  first of these steps that gives a valid drawing:
+  1. A box grows together with its linked ports. No node moves.
+  2. One node near the edit takes another place.
+  3. The nodes beside a new or grown box shift aside.
+  4. The frames beside a frame that grows shift too. All in such a frame keeps its relative place.
+- One node near the edit can also move, or its ports take other sides, for a clear gain.
 
-The limit of a clear gain: **TO BE SET**. <!-- CLEAR-GAIN-LIMIT: ticket 03 writes the limit here. -->
+<!-- CLEAR-GAIN-LIMIT -->
+A move is a clear gain in two cases only:
+
+- It removes at least 3 crossings, and at least 2 for each moved node. New sides for the ports of a node
+  that stays count as no moved node.
+- It removes a severe detour, moves one node at most, and adds one crossing at most. A severe detour is
+  longer than the straight way by two size units and by half the length of the link, whichever is more.
+
+Only crossings and detours of the links that the edit adds or changes count. So a drawing that was hard to
+read before the edit stays as it was. Only a node that the edit touches or a neighbour in the same
+group can move. The field `gain` of the report has the numbers.
 
 ## Levels
 
@@ -63,12 +78,13 @@ The report gives the level of the result.
 |---|---|
 | `0` | The edit changes no geometry. The same topology gives the same saved layout, byte for byte. |
 | `1` | Each node of the previous drawing stays in place. |
-| `2` | Nearby nodes moved, because the drawing needed it or for a clear gain. |
+| `2` | Objects near the edit moved, or only their linked ports, because no drawing at level 1 was valid or for a clear gain. |
 | `full` | No incremental drawing was valid, and `--allow-full` made an ordinary layout. |
 
 Each result is a complete drawing that passed the same checks as an ordinary layout, the required
 [placement relations](design/relative-placement.md) too. The same previous drawing and the same edit
-give the same bytes. The order of the keys in the YAML has no effect.
+give the same bytes. Another order of the keys in the YAML gives the same geometry. The bytes of the saved
+layout can then differ, because it holds the topology in the order of the author.
 
 ## Which object is which
 
@@ -78,7 +94,8 @@ The layout reuses the old geometry of an object only when it can tell that it is
 - A port is the same when its owner and name are the same. A repeated name such as `eth#2` counts
   only when the owner has as many ports of that name as before.
 - A link is the same when its `id`, both ends and direction are the same. Parallel links without an
-  `id` count only when the set of them did not change. Give such links an `id`.
+  `id` are told apart by their class, label and metadata. When nothing tells them apart, they count
+  only when there are as many as before. Give such links an `id`.
 - A renamed node is one removed node and one added node.
 
 The report lists each name that it did not reuse in `unreliable`.
@@ -87,8 +104,8 @@ The report lists each name that it did not reuse in `unreliable`.
 
 The command ends with status 3 and the diagnostic code `INCREMENTAL_FAILED`. The message gives the
 reasons, for example a new node with no free place, a link with no free route, or a required
-placement relation that the old places miss. The command writes no file. An existing output and its
-sidecars stay as they were, and `--alternatives` makes no directory.
+placement relation that the old places miss. A failed incremental layout writes no file: an existing
+output and its sidecars stay as they were, and `--alternatives` makes no directory.
 
 Then do one of these:
 
@@ -127,12 +144,19 @@ in `source` and these fields:
 | `added`, `removed` | The ids of `nodes`, `groups`, `ports` and `links`. |
 | `movedNodes` | `id`, the old centre `from`, the new centre `to` and `distance` in px. |
 | `resized` | `id`, `kind` and the sizes `from` and `to`. A moved group or bus is here too. |
-| `movedPorts` | `id`, `from` and `to` with `side`, `x` and `y`, and `cause`: `spare` for the first link of an idle port, `edited`, or `grown` for an idle port on a box that grew. |
-| `reroutedLinks` | `id` and `cause`: `new`, `edited`, `obstructed` or `relaxed` for a link of a moved neighbourhood. New links are in this list. |
+| `movedPorts` | `id`, `from` and `to` with `side`, `x` and `y`, and `cause`: `spare` for the first link of an idle port, `edited`, `grown` for an idle port on a box that grew, `yielded` for an idle port that gave its place to a linked one, or `relaxed` for a linked port at level 2. A port that only went with its node is not here. |
+| `reroutedLinks` | `id` and `cause`: `new`, `edited`, `obstructed` or `relaxed` for a link of a moved object. New links are in this list. A link in a mesh bus is here when a tap of its two nodes changed. |
 | `unreliable` | `kind`, `id` and `reason` for each name that the layout did not reuse. |
 | `crossings` | `before` and `after`. |
+| `gain` | Only after a move for a clear gain: how many `crossings` and severe `detours` it removed. |
+| `warning` | Only when the crossings rose much: the text of `INCREMENTAL_CROSSINGS`. |
 | `fallback` | The reasons, only with level `"full"`. |
-| `work` | Counts of the comparison: `proposals`, `refused`, `wires` and `scans`. |
+| `work` | Counts of the comparison: `proposals`, `refused`, `wires`, `scans` and `exhausted`, the route searches that ended at their limit. |
+
+An edit can break the form of a map: when a full mesh loses one link, its bus becomes many single links. When an
+incremental drawing has at least 10 crossings more than the previous one, and at least half as many more as the
+previous one had, the command writes the warning `INCREMENTAL_CROSSINGS` with both numbers. The drawing is valid. A
+full layout can be clearer: run the command without `--incremental` and compare.
 
 With level `"full"` the fields compare the previous drawing with the full layout, and the counts in
 `work` are zero.

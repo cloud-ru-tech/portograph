@@ -25,7 +25,7 @@ const WAY = 0.05;
 /** A search starts no other drawing after this many checked runs (`WireWork.scans`): some seconds of work. All trials of
  * a clear gain together have the second number. */
 const SCANS = 5_000_000;
-const GAIN_SCANS = 3_000_000;
+const GAIN_SCANS = 1_500_000;
 
 type Trial = Drawn & { counts: Map<string, number> };
 interface Refused { errors: string[]; counts: Map<string, number> }
@@ -113,29 +113,34 @@ function standing(net: Network, old: Drawing, contents?: Contents) {
   return { edit, kept, base: undefined, level: 2 as const, reasons };
 }
 
-/** The drawings with a node near the edit in another place, compared with the valid drawing `base` of level 1. */
-function gains(edit: Edit, kept: Kept, base: Drawn): Gain[] {
-  const own = new Set(base.links.keys()), measure = gainOf(base, own, edit.unit), found: Gain[] = [], spent = edit.work.scans;
+/** The drawings of each trial with a node near the edit in another place, compared with the valid drawing `base` of level 1. */
+function gains(edit: Edit, kept: Kept, base: Drawn): Gain[][] {
+  const own = new Set(base.links.keys()), measure = gainOf(base, own, edit.unit), found: Gain[][] = [], spent = edit.work.scans;
   const better: Better = (a, b) => (surplus(measure(b)) - surplus(measure(a)) || priceOf(edit, a) - priceOf(edit, b) + 1e-9) < 0;
   for (const relax of gainSteps(nearby(edit.net, edit.old, edit.match, kept))) {
     const left = GAIN_SCANS - (edit.work.scans - spent);
     if (left <= 0) break;
-    found.push(...search(edit, relax, better, GAIN_PROPOSALS, left).trials.map(measure));
+    found.push(search(edit, relax, better, GAIN_PROPOSALS, left).trials.map(measure));
   }
   return found;
 }
 
-function clearGain(edit: Edit, kept: Kept, base: Drawn, limit: GainLimit): Gain | undefined {
-  if (!hopeful(base, edit.unit, limit)) return;
-  const better = (a: Gain, b: Gain) => surplus(b) - surplus(a) || priceOf(edit, a.drawn) - priceOf(edit, b.drawn);
-  // Equal gains at an equal price go by the order of the steps.
-  return gains(edit, kept, base).filter(g => passes(g, limit)).reduce<Gain | undefined>((a, b) => a && better(a, b) <= 0 ? a : b, undefined);
+/** The best of `list` that passes `limit`. Equal gains at an equal price go by the order of the steps. */
+function choose(edit: Edit, list: readonly Gain[], limit: GainLimit): Gain | undefined {
+  const order = (a: Gain, b: Gain) => surplus(b) - surplus(a) || priceOf(edit, a.drawn) - priceOf(edit, b.drawn);
+  return list.filter(g => passes(g, limit)).reduce<Gain | undefined>((a, b) => a && order(a, b) <= 0 ? a : b, undefined);
 }
 
-/** The valid drawing of level 1 and every drawing that a gain could choose: for the measurement of the limit. */
-export function gainTrials(net: Network, old: Drawing, limit: GainLimit) {
-  const { base, level, edit, kept } = standing(net, old);
-  return base && level === 1 ? { base, unit: edit.unit, gains: hopeful(base, edit.unit, limit) ? gains(edit, kept, base) : [] } : undefined;
+function clearGain(edit: Edit, kept: Kept, base: Drawn, limit: GainLimit): Gain | undefined {
+  return hopeful(base, edit.unit, limit) ? choose(edit, gains(edit, kept, base).flat(), limit) : undefined;
+}
+
+/** The valid drawing of level 1 and the choice of each limit from the same trials: for the measurement of the limit. */
+export function compareLimits(net: Network, old: Drawing, limits: readonly GainLimit[], contents?: Contents) {
+  const { base, level, edit, kept } = standing(net, old, contents);
+  if (!base || level !== 1) return;
+  const trials = limits.some(limit => hopeful(base, edit.unit, limit)) ? gains(edit, kept, base) : [], list = trials.flat();
+  return { base, trials, price: (d: Drawn) => priceOf(edit, d), choices: limits.map(limit => hopeful(base, edit.unit, limit) ? choose(edit, list, limit) : undefined) };
 }
 
 const IDLE = { proposals: 0, refused: 0, wires: 0, scans: 0, exhausted: 0 };

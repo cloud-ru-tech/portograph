@@ -105,12 +105,12 @@ function bounce(points: readonly Point[], a: Terminal, b: Terminal, unit: number
   return [from, back].reduce((n, z) => n + (z.length > 2 && reverses(z[0]!, z[1]!, z[2]!) ? 1.5 * unit : 0), 0);
 }
 
-type Step = (p: Point, q: Point, first: boolean, last: boolean, halo?: boolean) => number;
-/** The price of one straight run, or Infinity where stage 5 would refuse it. */
+type Step = (p: Point, q: Point, first: boolean, last: boolean, halo?: boolean, most?: number) => number;
+/** The price of one straight run, or Infinity where stage 5 would refuse it or the price reaches `most`. */
 function edgePrices(scene: DetourScene, cable: Cable, a: Terminal, b: Terminal, u: Body, v: Body, inside: readonly Body[], outside: readonly Body[],
   titles: ReadonlySet<Rect>, unit: number): Step {
   const self = { ...cable, points: [] } as Wire, owners = new Map([...scene.pins.values()].map(p => [p as Rect, p.owner]));
-  return (p, q, first, last, halo = false) => {
+  return (p, q, first, last, halo = false, most = Infinity) => {
     const length = Math.hypot(p.x - q.x, p.y - q.y), run = segment(p, q), box = span(p, q);
     if (!length) return Infinity;
     const hidden = (first && holds(a, { ...q, w: 0, h: 0 })) || (last && holds(b, { ...p, w: 0, h: 0 }));
@@ -138,7 +138,7 @@ function edgePrices(scene: DetourScene, cable: Cable, a: Terminal, b: Terminal, 
       if (sine) price += (2 + (sine < shallowSine ? 1.5 : 0)) * unit;
       else if (!shared && mergedRun(p, q, s.a, s.b, 6)) price += unit;
       if (s.bend && nearSegment(s.a, p, q)) price += unit;
-      return false;
+      return price >= most;
     });
     return stopped ? Infinity : price;
   };
@@ -226,7 +226,8 @@ function searchWire(d: Drawing, scene: DetourScene, a: Terminal, b: Terminal, en
       const i = Math.floor(code / count), j = code % count;
       if (closed[j]) continue;
       if (left-- <= 0) { work.exhausted++; work.scans += limit; return; }
-      const price = cost[i]! + step(points[i]!, points[j]!, i === 0 || (i > 1 && i < first), j === 1 || (j >= first && j < second)) + (j < second ? 0 : extra[j - second]!);
+      const turn = j < second ? 0 : extra[j - second]!, most = Math.min(cost[j]!, bound - rest[j]!) - cost[i]! - turn;
+      const price = cost[i]! + step(points[i]!, points[j]!, i === 0 || (i > 1 && i < first), j === 1 || (j >= first && j < second), false, most) + turn;
       if (price >= cost[j]! || price + rest[j]! >= bound) continue;
       cost[j] = price; prev[j] = i;
       heap.push(price + haste * rest[j]!, -j);

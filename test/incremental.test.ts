@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { autoLayout, autoLayoutParallel, IncrementalLayoutError, makeNetwork, evaluate, parseTopology, renderAutoDrawio, renderAutoSvg, restoreAutoLayout, saveAutoLayout, stringifyInput } from '../src/index.js';
+import { autoLayout, autoLayoutParallel, IncrementalLayoutError, linkIds, makeNetwork, evaluate, parseTopology, renderAutoDrawio, renderAutoSvg, restoreAutoLayout, saveAutoLayout, stringifyInput } from '../src/index.js';
 import { layoutIncrement } from '../src/auto/incremental/index.js';
 import { orderForSearch } from '../src/auto/order.js';
 import type { Drawing } from '../src/auto/types.js';
@@ -174,40 +174,7 @@ links:
 });
 
 /** A group with a neighbour on each side: it cannot grow. */
-const FULL = `
-portograph: 3
-groups:
-  north: {label: North}
-  west: {label: West}
-  middle: {label: Middle}
-  east: {label: East}
-  south: {label: South}
-nodes:
-  n1: {group: north}
-  n2: {group: north}
-  n3: {group: north}
-  w: {group: west}
-  m: {group: middle}
-  e: {group: east}
-  s1: {group: south}
-  s2: {group: south}
-  s3: {group: south}
-placement:
-  - {sameRow: [n1, n2, n3]}
-  - {sameRow: [w, m, e]}
-  - {sameRow: [s1, s2, s3]}
-  - {above: [north, middle]}
-  - {above: [middle, south]}
-links:
-  - [n1, w]
-  - [n2, m]
-  - [n3, e]
-  - [w, s1]
-  - [m, s2]
-  - [e, s3]
-  - [w, m]
-  - [m, e]
-`;
+const FULL = readFileSync('goldens/synthetic/a-full-group-pushes-the-frame-beside-it-for-a-new-device.yaml', 'utf8');
 const FULLER = FULL.replace('  m: {group: middle}', '  m: {group: middle}\n  extra: {group: middle}') + '  - [m, extra]\n';
 
 describe('incremental layout at level 2', () => {
@@ -257,6 +224,72 @@ links:
     const old = before.drawing, was = structuredClone(old);
     layoutIncrement(orderForSearch(makeNetwork(parseTopology(FULLER))), old);
     expect(old).toEqual(was);
+  });
+});
+
+describe('incremental layout, a clear gain', () => {
+  // `y` leaves the lower group: at its first place its two links cross the others.
+  const before = layout(AFTER), text = AFTER.replace('  y: {group: access,', '  y: {'), next = parseTopology(text);
+
+  it('moves a node when at least three crossings go, two for each moved node', () => {
+    const { report } = layout(text, before.saved);
+    expect(report!.level).toBe(2);
+    expect(report!.gain!.crossings).toBeGreaterThanOrEqual(3);
+    // The edited node moves at level 1 too, so only the other nodes must pay.
+    const moved = report!.movedNodes.filter(m => m.id !== 'y');
+    expect(report!.gain!.crossings).toBeGreaterThanOrEqual(2 * moved.length);
+  });
+
+  it('keeps every node when the gain is below the limit', () => {
+    const net = orderForSearch(makeNetwork(next)), none = { crossings: 100, perNode: 100, detourNodes: -1 };
+    const { report } = layoutIncrement(net, before.drawing, undefined, none);
+    expect(report.level).toBe(1);
+    expect(report.gain).toBeUndefined();
+    expect(report.movedNodes.map(m => m.id).filter(id => id !== 'y')).toEqual([]);
+  });
+
+  it('counts the links of the edit only', () => {
+    // The old drawing keeps its crossings: a new leaf far from them gives no permission to remove them.
+    const yaml = (extra: string) => `
+portograph: 3
+nodes: {a: {}, b: {}, x: {}, y: {}${extra ? ', leaf: {}' : ''}}
+links: [[a, x], [b, y], [a, y], [b, x]${extra}]
+`;
+    const old = layout(yaml('')), { report } = layout(yaml(', [y, leaf]'), old.saved);
+    expect(report).toMatchObject({ level: 1, movedNodes: [] });
+    expect(report!.gain).toBeUndefined();
+  });
+});
+
+describe('incremental layout, the warning', () => {
+  it('warns with both numbers when a mesh bus dissolves, and stays silent for an ordinary edit', () => {
+    const text = readFileSync('goldens/synthetic/a-mesh-over-two-rows-joins-its-bars-with-one-riser.yaml', 'utf8'), before = layout(text);
+    const [doc, ids] = [before.doc, linkIds(before.doc)], next = { ...doc, links: doc.links.filter((_, i) => ids[i] !== 'a1~a2') };
+    const { report } = layout(stringifyInput(next), before.saved);
+    expect(report!.warning).toBe(`The edit raised the crossings from ${report!.crossings.before} to ${report!.crossings.after}. A full layout can be clearer.`);
+    expect(report!.crossings.after - report!.crossings.before).toBeGreaterThanOrEqual(10);
+    expect(layout(AFTER, layout(BEFORE).saved).report!.warning).toBeUndefined();
+  }, 60000);
+});
+
+describe('incremental layout, ports and titles', () => {
+  it('lets an idle port give its place to a port with its first link', () => {
+    const text = readFileSync('goldens/synthetic/a-bundle-rows-turn-near-when-the-far-end-enters-a-frame.yaml', 'utf8'), before = layout(text);
+    const { doc } = before, next = { ...doc, links: [...doc.links, { from: { node: 'core-1', port: '100G', ordinal: 4 }, to: { node: 'south-1', port: '100G', ordinal: 2 } }] };
+    const { report, drawing } = layout(stringifyInput(next), before.saved);
+    expect(report!.movedNodes).toEqual([]);
+    expect(pin(drawing, 'core-1.100G#4').side).toBe('E');
+    const yielded = report!.movedPorts.filter(p => p.cause === 'yielded');
+    expect(yielded.length).toBeGreaterThan(0);
+    // Only idle ports yield.
+    for (const { id } of yielded) expect(pin(before.drawing, id).active, id).toBe(false);
+    for (const p of before.drawing.pins) if (p.active) expect(box(pin(drawing, p.id)), p.id).toEqual(box(p));
+  });
+
+  it('keeps the title of a grown frame in the middle', () => {
+    const before = layout(BEFORE), after = layout(AFTER, before.saved), middle = (d: Drawing, id: string) => { const b = body(d, id); return b.titleBox.x + b.titleBox.w / 2 - b.x - b.w / 2; };
+    expect(body(after.drawing, 'access').w).toBeGreaterThan(body(before.drawing, 'access').w);
+    for (const d of [before.drawing, after.drawing]) expect(Math.abs(middle(d, 'access'))).toBeLessThan(1);
   });
 });
 

@@ -15,8 +15,8 @@ const NEIGHBOURS = 4;
 
 /** The standing nodes round an edit. `touched`: a link of them, a port or a neighbour on a link is new, changed or gone, or
  * their places break a placement relation.
- * `beside`: the other nodes in the group of a touched or a new node. `news`: whether a new object needs a place. */
-export interface Nearby { touched: string[]; beside: string[]; news: boolean }
+ * `beside`: the other nodes in the group of a touched or a new node. */
+export interface Nearby { touched: string[]; beside: string[] }
 
 export function nearby(net: Network, old: Drawing, match: Match, kept: Kept): Nearby {
   const items = new Map(net.items.map(b => [b.id, b])), stands = (id: string) => items.get(id)?.kind === 'node' && match.bodies.has(id);
@@ -35,7 +35,7 @@ export function nearby(net: Network, old: Drawing, match: Match, kept: Kept): Ne
   const known = new Set(touched);
   const beside = net.items.filter(b => stands(b.id) && !known.has(b.id) && b.parent !== undefined && groups.has(b.parent)).map(b => ({ id: b.id, way: away(b.id) }))
     .sort((a, b) => a.way - b.way || (a.id < b.id ? -1 : 1)).map(b => b.id);
-  return { touched: touched.slice(0, TOUCHED), beside: beside.slice(0, NEIGHBOURS), news: fresh.length > 0 };
+  return { touched: touched.slice(0, TOUCHED), beside: beside.slice(0, NEIGHBOURS) };
 }
 
 /** The steps of a repair, the smallest change first. The searches of one step are compared; the first step with a valid

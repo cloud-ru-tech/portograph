@@ -241,6 +241,7 @@ export async function autoMain(args:string[]):Promise<number> {
           if(incremental?.fallback) emit({code:'INCREMENTAL_FALLBACK',severity:'warning',
             message:'No valid drawing keeps the other objects in place, so this is a full layout: '+incremental.fallback.join('; ')});
           emit({code:'LAYOUT_SELECTED',severity:'info',message:selection(result)});
+          if(incremental?.warning) emit({code:'INCREMENTAL_CROSSINGS',severity:'warning',message:incremental.warning+' Lay the topology out without --incremental to compare.'});
           if(incremental) {
             if(json) process.stderr.write(JSON.stringify({kind:'incremental',source:file,...incremental})+'\n');
             else emit({code:'INCREMENTAL_LAYOUT',severity:'info',message:changes(incremental)});

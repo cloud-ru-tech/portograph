@@ -26,17 +26,19 @@ const SEATS = 4;
  * free port. A missing entry is 0, the best by the estimate. */
 export type Choice = ReadonlyMap<string, number>;
 /** What stands and what is open before the first choice. */
-export interface Task { net: Network; old: Drawing; match: Match; kept: Kept; units: readonly Unit[]; released: ReadonlySet<string>; unit: number; outward: boolean }
+export interface Task { net: Network; old: Drawing; match: Match; kept: Kept; units: readonly Unit[]; released: ReadonlySet<string>; unit: number; outward: boolean;
+  /** The places of an object, by the choices before it: many drawings of one search differ only after them. */
+  places: Map<string, ReturnType<typeof spotsFor>> }
 export function taskOf(net: Network, old: Drawing, match: Match, kept: Kept, released: ReadonlySet<string>, unit: number, outward: boolean): Task {
   const roots = net.items.filter(b => !kept.stage.bodies.has(b.id) && (b.parent === undefined || kept.stage.bodies.has(b.parent)));
-  return { net, old, match, kept, units: roots.map(root => unitOf(net, root)), released, unit, outward };
+  return { net, old, match, kept, units: roots.map(root => unitOf(net, root)), released, unit, outward, places: new Map() };
 }
 /** `moved`: the old nodes with another centre, and the sum of their ways in px. */
 export interface Drawn { drawing: Drawing; metrics: Metrics; moved: { nodes: number; way: number }; obstructed: number; detours: number; astray: number; untidy: number;
   links: Map<string, LinkCause>; ports: Map<string, PortCause> }
 
 /** One complete drawing for a choice, or the reasons why there is none. */
-export function propose({ net, old, match, kept, units, released, unit, outward }: Task, choice: Choice, counts: Map<string, number>, wireWork: WireWork): Drawn | { errors: string[] } {
+export function propose({ net, old, match, kept, units, released, unit, outward, places }: Task, choice: Choice, counts: Map<string, number>, wireWork: WireWork): Drawn | { errors: string[] } {
   let stage = kept.stage;
   const moves = kept.stage.give !== undefined, ports = new Map(kept.ports);
   const picked = <T>(key: string, list: readonly T[]) => { counts.set(key, list.length); return list[Math.min(choice.get(key) ?? 0, list.length - 1)]; };
@@ -48,13 +50,16 @@ export function propose({ net, old, match, kept, units, released, unit, outward 
   const farOf = (u: Unit): Far[] => { const own = new Set(u.pins.map(p => p.id)); return u.pins.flatMap(p => linksOf.get(p.id)!.flatMap(({ link, other }) => { const at = own.has(other.id) ? undefined : placeOf(other); return at ? [{ link, own: p.id, at }] : []; })); };
 
   const waiting = [...units], spots = new Map<string, ReturnType<typeof center>>();
+  let before = '';
   const variantOf = (u: Unit) => picked('variant ' + u.root.id, [[0, outward], [1, outward], [0, !outward]] as const)!;
   while (waiting.length) {
     // The object with the most links to standing objects first. Ties go by the order of the network, which is by id.
     const next = waiting.reduce((a, b) => farOf(b).length > farOf(a).length ? b : a), id = next.root.id, far = farOf(next);
     waiting.splice(waiting.indexOf(next), 1);
     const was = released.has(id) ? old.items.find(b => b.id === id) : undefined;
-    const { spots: found, refused } = spotsFor(stage, next, far, unit, SPOTS, outward, was && center(was)), spot = picked('place ' + id, found);
+    const { spots: found, refused } = places.get(before) ?? spotsFor(stage, next, far, unit, SPOTS, outward, was && center(was));
+    places.set(before, { spots: found, refused });
+    const spot = picked('place ' + id, found);
     const where = next.root.parent === undefined ? 'on the sheet' : 'in group ' + next.root.parent;
     if (!spot) return { errors: [`No free place for ${next.root.kind} ${id} ${where}: ${refused.slice(0, 3).join(', ') || 'no candidate'}`] };
     const [variant, turned] = variantOf(next), seats = seatUnit(net, next, far, spot.at, variant, turned);
@@ -63,6 +68,7 @@ export function propose({ net, old, match, kept, units, released, unit, outward 
     if (typeof seated === 'string') return { errors: [`No free place for ${next.root.kind} ${id} ${where}: ${seated}`] };
     stage = seated;
     spots.set(id, spot.at);
+    before += JSON.stringify([id, choice.get('place ' + id) ?? 0, choice.get('variant ' + id) ?? 0]);
   }
 
   const aimsOf = (p: Pin): Aim[] => linksOf.get(p.id)!.flatMap(({ other }) => { const at = placeOf(other); return at && other.id !== p.id ? [{ at, inward: ends.inward(p, other) }] : []; });

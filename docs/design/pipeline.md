@@ -1228,8 +1228,11 @@ objects to the new ones by identity, keeps the matched boxes, ports and wires in
 new object in free space and routes the new and the obstructed links with the old wires as they are. The open
 choices (place, port variant, seat) form a descent: change one, draw the whole sheet, check it (stage 5) and keep the
 better drawing. The number of complete drawings has a fixed bound (R4). Level 1 keeps each old node. When it has no
-valid drawing, level 2 relaxes the neighbourhood of the edit, and a level 2 drawing replaces a valid level 1 drawing
-only for a clear gain. With `allowFull`, a failure runs stages 2 to 9 and the report gives the reasons. The result
+valid drawing, level 2 relaxes the neighbourhood of the edit in four steps (`repairs`): boxes grow with their linked
+ports, one node takes another place, the nodes beside shift, the frames beside shift as blocks. Among the drawings of a
+step the one with the fewest moved nodes wins. A wire between two ends that shifted together goes with them. A level 2
+drawing replaces a valid level 1 drawing only for a clear gain (`gain.ts`), which counts crossings and severe detours of
+the links of the edit and never the cost. With `allowFull`, a failure runs stages 2 to 9 and the report gives the reasons. The result
 saves, replays and exports as any drawing. User rules: [incremental layout](../incremental-layout.md).
 
 ## Hand layout

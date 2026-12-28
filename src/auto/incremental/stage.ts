@@ -23,9 +23,23 @@ export interface Change { bodies: Body[]; pins: Terminal[] }
 
 export const apply = (stage: Stage, { bodies, pins }: Change): Stage => ({
   ...stage,
-  bodies: new Map([...stage.bodies, ...bodies.map(b => [b.id, b] as const)]),
-  pins: new Map([...stage.pins, ...pins.map(p => [p.id, p] as const)]),
+  bodies: bodies.length ? new Map([...stage.bodies, ...bodies.map(b => [b.id, b] as const)]) : stage.bodies,
+  pins: pins.length ? new Map([...stage.pins, ...pins.map(p => [p.id, p] as const)]) : stage.pins,
 });
+
+/** The lists of `values` by a key, made once for each map: a map of a stage never changes. */
+function lists<T>(key: (value: T) => string | undefined) {
+  const known = new WeakMap<ReadonlyMap<string, T>, Map<string | undefined, T[]>>();
+  return (map: ReadonlyMap<string, T>, id: string | undefined): readonly T[] => {
+    let found = known.get(map);
+    if (!found) {
+      known.set(map, found = new Map());
+      for (const value of map.values()) { const k = key(value), list = found.get(k); if (list) list.push(value); else found.set(k, [value]); }
+    }
+    return found.get(id) ?? [];
+  };
+}
+const byOwner = lists<Terminal>(p => p.owner), byParent = lists<Body>(b => b.parent);
 
 export const right = (r: Rect) => r.x + r.w;
 export const bottom = (r: Rect) => r.y + r.h;
@@ -36,10 +50,10 @@ export const hull = (list: readonly Rect[]): Rect => {
 export const holds = (outer: Rect, inner: Rect) => inner.x >= outer.x - eps && inner.y >= outer.y - eps &&
   right(inner) <= right(outer) + eps && bottom(inner) <= bottom(outer) + eps;
 
-export const pinsOf = (stage: Stage, owner: string) => [...stage.pins.values()].filter(p => p.owner === owner);
+export const pinsOf = (stage: Stage, owner: string) => byOwner(stage.pins, owner);
 /** A body with its terminals. */
 export const outline = (stage: Stage, body: Body): Rect => hull([body, ...pinsOf(stage, body.id)]);
-export const membersOf = (stage: Stage, parent: string | undefined) => [...stage.bodies.values()].filter(b => b.parent === parent);
+export const membersOf = (stage: Stage, parent: string | undefined) => byParent(stage.bodies, parent);
 
 /** The distances, in px, that a new box keeps from its neighbours, best first: the gap of an ordinary placement, then
  * two smaller ones for a full frame. The least one leaves room for a link with its clearance on both sides. */

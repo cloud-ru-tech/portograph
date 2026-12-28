@@ -54,13 +54,11 @@ export function passes({ crossings, detours, nodes }: Gain, limit: GainLimit) {
 /** What stays of a gain when each moved node costs two crossings. A severe detour counts as three. */
 export const surplus = ({ crossings, detours, nodes }: Gain) => crossings + 3 * detours - 2 * nodes;
 
-/** The searches for a gain: each node near the edit alone, two together, and a new object between its neighbours. */
-export function gainSteps({ touched, beside, news }: Nearby): Relax[] {
-  const near = [...touched, ...beside], give = { ports: true };
-  const pairs = touched.slice(0, 2).flatMap(a => near.filter(b => b !== a).slice(0, 3).map(b => [a, b]));
-  return [
-    ...near.map(id => ({ released: new Set([id]), give })),
-    ...(news ? [{ released: new Set<string>(), give: { ports: true, nodes: true } }] : []),
-    ...[...new Map(pairs.map(p => [[...p].sort().join('\0'), p])).values()].map(p => ({ released: new Set(p), give })),
-  ];
+/** The nodes that the search for a gain tries, one at a time. On the edit corpus the first four give 305 of the 325 gains
+ * that eight nodes, pairs of nodes and shifted rows give together, with less than half of the drawings. */
+const TRIED = 4;
+
+/** The searches for a gain: each of the nodes nearest to the edit looks for another place or other sides for its ports. */
+export function gainSteps({ touched, beside }: Nearby): Relax[] {
+  return [...touched, ...beside].slice(0, TRIED).map(id => ({ released: new Set([id]), give: { ports: true } }));
 }

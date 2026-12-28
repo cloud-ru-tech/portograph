@@ -39,6 +39,8 @@ export interface IncrementalReport {
   /** How many crossings and severe detours fewer than in the drawing with every node in place, which was valid too. Only
    * for a move that is a clear gain. */
   gain?: { crossings: number; detours: number };
+  /** Set when the edit added so many crossings that a full layout can be clearer (`RISE`). */
+  warning?: string;
   /** Why no drawing kept the other objects in place. Only with the level `full`. */
   fallback?: string[];
   /** The complete drawings that were compared and those that failed a check. Then the work on single wires: the wires
@@ -64,6 +66,12 @@ export function countCrossings(d: Pick<Drawing, 'links'>): number {
   for (const [i, w] of d.links.entries()) for (const other of d.links.slice(0, i)) encounters(other.points, w.points, () => { count++; });
   return count;
 }
+
+/** An edit that adds at least this many crossings, and at least this part of the crossings before it, gets a warning.
+ * Ordinary edits add fewer: the sheet lost its form, for example a mesh bus that is now single links. */
+const RISE = 10;
+const RISE_PART = 0.5;
+const risen = (before: number, after: number) => after - before >= RISE && after - before >= RISE_PART * before;
 
 export interface Causes { links: ReadonlyMap<string, LinkCause>; ports: ReadonlyMap<string, PortCause> }
 
@@ -124,9 +132,11 @@ export function describe(net: Network, old: Drawing, next: Drawing, match: Match
   });
   const added = objects(net, match.bodies, match.pins, only(newLinks, oldLinks)), removed = objects(old, keptBodies, keptPins, only(oldLinks, newLinks));
   const still = ![movedNodes, resized, movedPorts, reroutedLinks, ...Object.values(added), ...Object.values(removed)].some(list => list.length);
+  const crossings = { before: countCrossings(old), after: countCrossings(next) };
   return {
     level: level === 1 && still ? 0 : level, added, removed,
     movedNodes, resized, movedPorts, reroutedLinks, unreliable: match.unreliable,
-    crossings: { before: countCrossings(old), after: countCrossings(next) }, ...(fallback ? { fallback } : {}), work,
+    crossings, ...(level !== 'full' && risen(crossings.before, crossings.after)
+      ? { warning: `The edit raised the crossings from ${crossings.before} to ${crossings.after}. A full layout can be clearer.` } : {}), ...(fallback ? { fallback } : {}), work,
   };
 }

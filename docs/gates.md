@@ -45,6 +45,7 @@ Stuck lock: a message says that the processes of the previous job will not die. 
 | `npm run sweep -- <out.txt> [--only a,b]` | Measures every `test/fixtures/sweep/*.yaml` the same way. One line per sheet: `ok`, `FAIL <checks>`, `ERROR` or `TIMEOUT`. Prints `N failed of M`. |
 | `npm run gate:compare -- <base.tsv> <head.tsv>` | Reads two corpus files. Prints the changed cells side by side, flags every cell that is worse (`WORSE`) and every head sheet that fails on its own (`FAIL`). |
 | `npm run gate:pairs -- <base.tsv> <head.tsv> --base-bin <bin> --head-bin <bin>` | Renders the sheets that the two files judge most worse and most better, before and after, into one `index.html`. |
+| `npm run edit-corpus -- <out.tsv> [--all \| --sheets N] [--only text] [--no-full]` | What an [incremental layout](incremental-layout.md) does with small seeded edits of the sheets. One TSV line per edit, and a summary: the levels, the failure reasons, the moved nodes, and the crossings and the time against a full layout. A measuring tool, no gate. The default is a sample of about a minute; `--no-full` skips the full layouts, which take most of the time. |
 | `npm run r3 -- <sheet.yaml>...` | The R3 check (see `CODING_STANDARDS.md`): lays each sheet out again, and with `links`, `nodes`, `groups` and `placement` reversed. Prints `SAME` or the first difference. |
 
 ### The measure of one sheet
