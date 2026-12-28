@@ -59,6 +59,7 @@ stdout writes no saved layout, so set `--save-layout` to keep the chain of edits
   3. One node near the edit takes another place.
   4. The nodes beside a new or grown box shift aside.
   5. The frames beside a frame that grows shift too. All in such a frame keeps its relative place.
+  Neighbours make room to their own side, so the order of a row stays, and the shortest moves win.
 - One node near the edit can also move, or its ports take other sides, for a clear gain.
 
 <!-- CLEAR-GAIN-LIMIT -->

@@ -4,7 +4,7 @@ import { expand, overlaps } from '../routing/labels.js';
 import { centredPoints, takesOuterEnd } from '../terminal.js';
 import { PAD } from '../grid/layout.js';
 import { eps } from '../box.js';
-import { apply, bottom, GAPS, hold, hull, meets, membersOf, nameClear, nameShortage, outline, pinsOf, right, rooms, stretch, type Change, type Give, type Stage } from './stage.js';
+import { apply, bottom, byMotion, GAPS, hold, hull, meets, membersOf, nameClear, nameShortage, outline, pinsOf, right, rooms, stretch, type Change, type Give, type Stage } from './stage.js';
 import type { Match } from './match.js';
 import type { LinkCause, PortCause } from './report.js';
 import type { Body, Drawing, Item, Network, Pin, Rect, Terminal, Wire } from '../types.js';
@@ -71,11 +71,12 @@ function frameTitle(stage: Stage, frame: Body, links: readonly Wire[], was: Rect
   // A deeper title strip first, then a wider frame.
   const low = t.y + t.h / 2 > frame.y + frame.h / 2, near = boxes.filter(r => overlaps(expand(t, 4), r));
   const deep = Math.ceil(Math.max(0, ...near.map(r => low ? bottom(r) - t.y : bottom(t) - r.y)) + 4);
-  for (const by of [low ? { S: deep } : { N: deep }, ...[0.25, 0.5, 1].flatMap(part => [{ E: Math.ceil(part * (t.w + 12)) }, { W: Math.ceil(part * (t.w + 12)) }])]) {
-    const change = stretch(stage, frame, by), next = apply(stage, change), wider = fit(change.bodies[0]!, links) ?? fit(change.bodies[0]!, bent);
-    const outer = wider && around(next, frame.parent, outline(next, wider), frame.id, was);
-    if (outer && typeof outer !== 'string') return { bodies: [...outer.bodies, wider], pins: [...change.pins, ...outer.pins] };
-  }
+  const wider = [low ? { S: deep } : { N: deep }, ...[0.25, 0.5, 1].flatMap(part => [{ E: Math.ceil(part * (t.w + 12)) }, { W: Math.ceil(part * (t.w + 12)) }])].flatMap((by): Change[] => {
+    const change = stretch(stage, frame, by), next = apply(stage, change), wide = fit(change.bodies[0]!, links) ?? fit(change.bodies[0]!, bent);
+    const outer = wide && around(next, frame.parent, outline(next, wide), frame.id, was);
+    return outer && typeof outer !== 'string' ? [{ bodies: [...outer.bodies, wide], pins: [...change.pins, ...outer.pins] }] : [];
+  });
+  if (wider.length) return byMotion(stage, wider)[0];
   const over = fit(frame, []);
   return over && { bodies: [over], pins: [] };
 }
@@ -118,7 +119,8 @@ export function keepPrevious(net: Network, old: Drawing, match: Match, released:
   }
   for (const item of items) if (elsewhere.has(item.id) && stage.bodies.has(item.id)) {
     const body = stage.bodies.get(item.id)!, box = outline(stage, body);
-    const grown = around(stage, item.parent, box, item.id);
+    // Its new frame can grow to it, but nothing makes way for that: then it looks for a place at the new members.
+    const grown = around({ ...stage, give: undefined }, item.parent, box, item.id);
     if (typeof grown === 'string') drop(item.id);
     else if (grown.bodies.length) { stage = apply(stage, grown); }
   }

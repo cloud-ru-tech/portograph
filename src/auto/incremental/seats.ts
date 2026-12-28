@@ -3,7 +3,7 @@ import { enters } from '../box.js';
 import { separation } from '../frames.js';
 import { center, seatedName, sizeOnFace } from '../place.js';
 import { expand, overlaps } from '../routing/labels.js';
-import { apply, bottom, GAPS, holds, hull, membersOf, nameClear, nameShortage, outline, pinsOf, right, rooms, stretch, type Change, type Stage } from './stage.js';
+import { apply, bottom, GAPS, holds, hull, membersOf, nameClear, nameShortage, normal, outline, pinsOf, right, rooms, stretch, type Change, type Stage } from './stage.js';
 import type { Body, Face, Pin, Point, Rect, Terminal } from '../types.js';
 
 /** Where a port stands that has no place yet: a spare port with its first link, a new port, or an unnamed end of a new
@@ -14,7 +14,6 @@ export interface Aim { at: Point; inward: boolean }
 /** `yielded`: idle ports that leave their place to this one, at their new places. */
 export interface SeatOption extends Change { seat: Terminal; cost: number; yielded: Terminal[] }
 
-export const normal = { N: { x: 0, y: -1 }, S: { x: 0, y: 1 }, W: { x: -1, y: 0 }, E: { x: 1, y: 0 } } as const;
 const FACES = ['S', 'N', 'E', 'W'] as const;
 const row = (side: Face) => side === 'N' || side === 'S';
 /** The corner inset of a face, in px, as in `place.ts`. */

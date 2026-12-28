@@ -10,8 +10,8 @@ import { hits } from '../routing/visibility.js';
 import { clearance, combinedRadius, mergedRun, nearSegment, shallowSine, sharePin } from '../strokes.js';
 import { laneStep } from '../lanes.js';
 import { onLinkSide, outerEdge, reverses } from '../terminal.js';
-import { normal, segment } from './seats.js';
-import { holds, hull } from './stage.js';
+import { segment } from './seats.js';
+import { holds, hull, normal } from './stage.js';
 import type { Body, Cable, Drawing, Point, Rect, Terminal, Wire } from '../types.js';
 
 /** One new wire in a drawing whose other wires are fixed.

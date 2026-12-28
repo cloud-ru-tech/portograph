@@ -89,6 +89,24 @@ describe('a longer name', () => {
   });
 });
 
+describe('the motion of the neighbours', () => {
+  const after = (sheet: string, kind: string) => {
+    const file = `goldens/${sheet}.yaml`, d = parseTopology(readFileSync(file, 'utf8')), change = edited(d, kind, file, linkIds(d))!, previous = first(d);
+    return { old: autoLayout(d).recommended.drawing, ...redraw(change.doc, previous) };
+  };
+  it('pushes each neighbour of a wider frame to its own side by a short way', () => {
+    const { old, drawing, report } = after('synthetic/a-row-a-pair-settled-keeps-its-order-in-the-pair-below', 'rename-group');
+    const order = (d: Drawing) => d.items.filter(b => b.kind === 'group').sort((a, b) => a.x - b.x).map(b => b.id);
+    expect(order(drawing)).toEqual(order(old));
+    expect(Math.max(...report.movedNodes.map(m => m.distance))).toBeLessThan(100);
+  });
+  it('moves no neighbour to stretch a group to a node that joins it', () => {
+    const { old, drawing } = after('synthetic/a-solid-block-spans-two-far-groups', 'regroup');
+    const size = (d: Drawing) => { const b = d.items.find(o => o.id === 'lb')!; return b.w + b.h; };
+    expect(size(drawing)).toBeLessThan(2.5 * size(old));
+  });
+});
+
 describe('a link with a new label', () => {
   const text = 'groups: {g: {label: Left}, h: {label: Right}}\nnodes: {a: {group: g}, b: {group: h}, c: {group: h}}\nlinks: [[a, b, {id: ab}], [b, c, {id: bc}]]', previous = first(doc(text));
   it('opens the gap for the label with one short move, and the label crosses no frame border', () => {

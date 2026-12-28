@@ -93,14 +93,22 @@ export function shift(stage: Stage, id: string, v: { x: number; y: number }): Ch
   return { bodies, pins };
 }
 
-export const FACES = ['N', 'S', 'W', 'E'] as const;
+/** The ways to make room: all to one side, or apart. */
+const WAYS: readonly (readonly Face[])[] = [['N'], ['S'], ['W'], ['E'], ['W', 'E'], ['N', 'S']];
+/** The outward direction of each side. */
+export const normal = { N: { x: 0, y: -1 }, S: { x: 0, y: 1 }, W: { x: -1, y: 0 }, E: { x: 1, y: 0 } } as const;
 export const merge = (a: Change, b: Change): Change => {
   const bodies = new Set(b.bodies.map(o => o.id)), pins = new Set(b.pins.map(o => o.id));
   return { bodies: [...a.bodies.filter(o => !bodies.has(o.id)), ...b.bodies], pins: [...a.pins.filter(o => !pins.has(o.id)), ...b.pins] };
 };
 
+/** One moved node counts as much as this way, in px, when two motions are compared: many short moves, as of a row that
+ * makes room, disturb a reader less than a few long ones. */
+const NODE_WAY = 40;
+export interface Motion { nodes: number; way: number }
+export const effort = ({ nodes, way }: Motion) => NODE_WAY * nodes + way;
 /** What a change moves: the nodes with another centre, and the sum of their ways in px. */
-export function motion(stage: Pick<Stage, 'bodies'>, change: Change): { nodes: number; way: number } {
+export function motion(stage: Pick<Stage, 'bodies'>, change: Change): Motion {
   let nodes = 0, way = 0;
   for (const b of change.bodies) {
     const was = stage.bodies.get(b.id);
@@ -113,11 +121,11 @@ export function motion(stage: Pick<Stage, 'bodies'>, change: Change): { nodes: n
 
 /** The ways to make room for `box` among the members of `parent`, or the reason why there is none.
  *
- * At level 1 no member moves: the place is free, or it is no place. With `give`, the members in the way shift in one
- * direction, each by the least distance, and push the next ones as far as needed. A frame shifts as one block. Then the
- * frame grows, and it makes room for itself among its own neighbours in the same manner. There is at most one way for
- * each direction; the way with the least motion comes first. `was` is the old box of `self`: a member that stood nearer
- * than `gap` can stay so near. */
+ * At level 1 no member moves: the place is free, or it is no place. With `give`, the members in the way shift to one
+ * side, or apart to both sides, each by the least distance, and push the next ones as far as needed. A frame shifts as
+ * one block. Then the frame grows, and it makes room for itself among its own neighbours in the same manner. The way
+ * with the least motion comes first (`effort`). `was` is the old box of `self`: a member that stood nearer than `gap`
+ * can stay so near. */
 export function rooms(stage: Stage, parent: string | undefined, box: Rect, gap: number, self?: string, was?: Rect): Change[] | string {
   const { give } = stage, wall = meets(stage, parent, box, gap, self, was);
   if (!wall) {
@@ -128,9 +136,13 @@ export function rooms(stage: Stage, parent: string | undefined, box: Rect, gap: 
   const members = membersOf(stage, parent).filter(b => b.id !== self).map(b => ({ b, box: outline(stage, b) }));
   const found: Change[] = [];
   let reason = wall;
-  for (const face of FACES) {
-    const pushed = push(members, box, gap, face, was), moved = members.filter(m => pushed.has(m.b.id));
-    const fixed = moved.find(m => m.b.kind === 'group' ? !give.frames : !give.nodes);
+  const middle = (r: Rect, face: Face) => (r.x + r.w / 2) * normal[face].x + (r.y + r.h / 2) * normal[face].y, ref = was ?? box;
+  /** The members on the side of `face`. A member goes away from the box and never past it: the order of a row stays. */
+  const ahead = (face: Face) => members.filter(m => middle(m.box, face) >= middle(ref, face) - eps);
+  for (const faces of WAYS) {
+    // On two sides, a member level with the box goes with the first one.
+    const pushed = new Map(faces.flatMap((face, i) => [...push(ahead(face).filter(m => !i || !ahead(faces[0]!).includes(m)), box, gap, face, was)]));
+    const moved = members.filter(m => pushed.has(m.b.id)), fixed = moved.find(m => m.b.kind === 'group' ? !give.frames : !give.nodes);
     if (fixed) { reason = `${fixed.b.kind} ${fixed.b.id} is in the way`; continue; }
     const change = moved.reduce<Change>((c, m) => merge(c, shift(stage, m.b.id, pushed.get(m.b.id)!)), { bodies: [], pins: [] });
     const next = apply(stage, change), still = meets(next, parent, box, gap, self, was);
@@ -139,12 +151,12 @@ export function rooms(stage: Stage, parent: string | undefined, box: Rect, gap: 
     if (typeof grown === 'string') { reason = grown; continue; }
     found.push(merge(change, grown));
   }
-  // Equal motions go by the order of the faces.
+  // Equal motions go by the order of `WAYS`.
   return found.length ? byMotion(stage, found) : reason;
 }
 /** The changes with the least motion first. */
 export const byMotion = (stage: Stage, list: Change[]) => list.map((change, i) => ({ change, i, ...motion(stage, change) }))
-  .sort((a, b) => a.nodes - b.nodes || a.way - b.way || a.i - b.i).map(({ change }) => change);
+  .sort((a, b) => effort(a) - effort(b) || a.i - b.i).map(({ change }) => change);
 
 /** How far each member shifts toward `face` so that `box` keeps `gap` px from all of them. Two members keep the
  * distance that they had, or `gap` when it was larger. */

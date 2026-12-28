@@ -20,7 +20,7 @@ const PROPOSALS = 48;
 const GAIN_PROPOSALS = 10;
 /** The price of one untidy place, in units of the cost of a drawing: about one crossing on a sheet of ten links. */
 const UNTIDY = 0.4;
-/** The price of one size unit of way of a moved node, in the same units. The number of moved nodes counts before it. */
+/** The price of one size unit of way of a moved node, in the same units. The motion of the other nodes counts before it. */
 const WAY = 0.05;
 /** A search starts no other drawing after this many checked runs (`WireWork.scans`): some seconds of work. All steps of
  * level 2 together have the second number, and all trials of a clear gain the third. The first drawing of each search is
@@ -39,9 +39,9 @@ interface Edit { net: Network; old: Drawing; match: Match; unit: number; outward
 interface Found { best?: Drawn; trials: Drawn[]; reasons: string[]; kept: Kept }
 
 const priceOf = (edit: Edit, d: Drawn) => d.metrics.cost + UNTIDY * d.untidy + WAY * d.moved.way / edit.unit;
-/** The order of valid drawings: fewer moved nodes, fewer new routes of old links, fewer clear detours of the drawn links,
+/** The order of valid drawings: less motion of the standing nodes, fewer new routes of old links, fewer clear detours of the drawn links,
  * fewer new objects out of every row and column, then the cost with a small price for untidy places and long moves. */
-const calmer = (edit: Edit): Better => (a, b) => (a.moved.nodes - b.moved.nodes || a.obstructed - b.obstructed || a.detours - b.detours || a.astray - b.astray ||
+const calmer = (edit: Edit): Better => (a, b) => (a.pushed - b.pushed || a.obstructed - b.obstructed || a.detours - b.detours || a.astray - b.astray ||
   priceOf(edit, a) - priceOf(edit, b) + 1e-9) < 0;
 
 /** The descent of one search: change one choice, draw the whole sheet, keep the better drawing. */
