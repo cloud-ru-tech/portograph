@@ -4,8 +4,9 @@ import { expand, overlaps } from '../routing/labels.js';
 import { centredPoints, takesOuterEnd } from '../terminal.js';
 import { PAD } from '../grid/layout.js';
 import { eps } from '../box.js';
-import { apply, bottom, byMotion, GAPS, hold, hull, meets, membersOf, nameClear, nameShortage, outline, pinsOf, right, rooms, stretch, type Change, type Give, type Stage } from './stage.js';
+import { apply, bottom, GAPS, growths, hold, hull, meets, membersOf, merge, nameClear, nameShortage, outline, pinsOf, right, rooms, sides, stretch, type Change, type Stage } from './stage.js';
 import type { Match } from './match.js';
+import type { Relax } from './relax.js';
 import type { LinkCause, PortCause } from './report.js';
 import type { Body, Drawing, Item, Network, Pin, Rect, Terminal, Wire } from '../types.js';
 
@@ -16,6 +17,8 @@ export interface Kept {
   loose: { pin: Pin; old?: Terminal }[];
   links: Map<string, LinkCause>;
   ports: Map<string, PortCause>;
+  /** The boxes that can grow in more than one way, with the number of the ways. */
+  growths: Map<string, number>;
   /** Edits that no place could satisfy. */
   refused: string[];
 }
@@ -59,33 +62,51 @@ function around(stage: Stage, parent: string | undefined, box: Rect, self: strin
   return { bodies: [...outer.bodies, grown!], pins: [...change.pins, ...outer.pins] };
 }
 
-/** The frame with a place for its new title. In this order: clear of everything; on straight links, which can run behind a
- * title; beside all of it in a frame that grows; on any link, which then gets another route. */
-function frameTitle(stage: Stage, frame: Body, links: readonly Wire[], was: Rect): Change | undefined {
+/** The ways to give a frame a place for its new title, the best first. In this order: clear of everything; on straight
+ * links, which can run behind a title; beside all of it in a frame that grows; on any link, which then gets another route. */
+function frameTitles(stage: Stage, frame: Body, links: readonly Wire[], was: Rect): Change[] {
   const boxes = [...membersOf(stage, frame.id).map(b => outline(stage, b)), ...stage.pins.values()], t = frame.titleBox;
   const runs = (list: readonly Wire[]) => list.flatMap(w => w.points.slice(1).map((b, i) => ({ a: w.points[i]!, b })));
-  if (!boxes.some(r => overlaps(expand(t, 3), r)) && t.x >= frame.x + 6 && right(t) <= right(frame) - 6) return { bodies: [frame], pins: [] };
+  if (!boxes.some(r => overlaps(expand(t, 3), r)) && t.x >= frame.x + 6 && right(t) <= right(frame) - 6) return [{ bodies: [frame], pins: [] }];
   const fit = (body: Body, list: readonly Wire[]) => { const copy = { ...body }; return fitTitle(copy, runs(list), boxes) ? copy : undefined; };
   const bent = links.filter(w => w.points.length > 2), place = fit(frame, links) ?? fit(frame, bent);
-  if (place) return { bodies: [place], pins: [] };
-  // A deeper title strip first, then a wider frame.
+  if (place) return [{ bodies: [place], pins: [] }];
+  // A deeper title strip or a wider frame.
   const low = t.y + t.h / 2 > frame.y + frame.h / 2, near = boxes.filter(r => overlaps(expand(t, 4), r));
   const deep = Math.ceil(Math.max(0, ...near.map(r => low ? bottom(r) - t.y : bottom(t) - r.y)) + 4);
-  const wider = [low ? { S: deep } : { N: deep }, ...[0.25, 0.5, 1].flatMap(part => [{ E: Math.ceil(part * (t.w + 12)) }, { W: Math.ceil(part * (t.w + 12)) }])].flatMap((by): Change[] => {
-    const change = stretch(stage, frame, by), next = apply(stage, change), wide = fit(change.bodies[0]!, links) ?? fit(change.bodies[0]!, bent);
-    const outer = wide && around(next, frame.parent, outline(next, wide), frame.id, was);
-    return outer && typeof outer !== 'string' ? [{ bodies: [...outer.bodies, wide], pins: [...change.pins, ...outer.pins] }] : [];
+  const moves = [low ? { S: deep } : { N: deep }, ...[0.25, 0.5, 1].flatMap(part => [{ E: Math.ceil(part * (t.w + 12)) }, { W: Math.ceil(part * (t.w + 12)) }])];
+  const wider = sides(stage, frame, moves, (next, grown) => {
+    const wide = fit(grown, links) ?? fit(grown, bent), outer = wide ? around(next, frame.parent, outline(next, wide), frame.id, was) : 'the title has no place';
+    return typeof outer === 'string' ? outer : { bodies: [...outer.bodies, wide!], pins: outer.pins };
   });
-  if (wider.length) return byMotion(stage, wider)[0];
   const over = fit(frame, []);
-  return over && { bodies: [over], pins: [] };
+  return [...(typeof wider === 'string' ? [] : wider), ...(over ? [{ bodies: [over], pins: [] }] : [])];
 }
 
+/** The ways to grow one box that the search compares in whole drawings. */
+const GROWTHS = 5;
+
+/** The ways to grow a box that stands until it holds its new content, or the reason why there is none. */
+function fitted(stage: Stage, body: Body, links: readonly Wire[]): Change[] | string {
+  const own = pinsOf(stage, body.id), was = outline(stage, body), node = body.kind === 'node';
+  const { wide, high } = node ? nameShortage(body, own) : { wide: Math.max(0, Math.ceil((body.title.w + 12 - body.w) / 2)), high: 0 };
+  const grown = !wide && !high ? [{ bodies: [body], pins: [] }] : growths(stage, body, { wide: 2 * wide, high: 2 * high }, (next, b) => around(next, b.parent, outline(next, b), b.id, was));
+  if (typeof grown === 'string') return `The content of ${body.kind} ${body.id} no longer fits its box, and the box cannot grow: ${grown}`;
+  const found = grown.flatMap(change => {
+    const next = apply(stage, change), b = next.bodies.get(body.id)!;
+    if (node) return [merge(change, { bodies: [{ ...b, titleBox: seatedName(b, pinsOf(next, b.id)) }], pins: [] })];
+    if (b.kind !== 'group') return [change];
+    // A frame that grew for its title is as wide as the title.
+    const middle = wide ? { ...b, titleBox: { ...b.titleBox, x: b.x + (b.w - b.titleBox.w) / 2 } } : b;
+    return frameTitles(next, middle, links, was).map(title => merge(change, title));
+  });
+  return found.length ? found.slice(0, GROWTHS) : `The title of group ${body.id} has no free place`;
+}
 /** The standing part of `old`. An item in `released` gives up its place, with everything in it. `give` is the freedom of
- * the others (level 2). */
-export function keepPrevious(net: Network, old: Drawing, match: Match, released: ReadonlySet<string>, give?: Give): Kept {
-  const refused: string[] = [], loose: Kept['loose'] = [], links = new Map<string, LinkCause>(), ports = new Map<string, PortCause>();
-  let stage: Stage = { net, bodies: new Map(), pins: new Map(), wires: [], ...(give ? { give } : {}) };
+ * the others (level 2), `firm` the lack of any (after a removal). `pick` chooses one of the ways to grow a box. */
+export function keepPrevious(net: Network, old: Drawing, match: Match, { released, give, firm }: Relax, pick: (id: string) => number = () => 0): Kept {
+  const refused: string[] = [], growable = new Map<string, number>(), loose: Kept['loose'] = [], links = new Map<string, LinkCause>(), ports = new Map<string, PortCause>();
+  let stage: Stage = { net, bodies: new Map(), pins: new Map(), wires: [], ...(give ? { give } : {}), ...(firm ? { firm } : {}) };
   const parentOf = new Map(net.items.map(b => [b.id, b.parent]));
   const level = (id: string): number => { const up = parentOf.get(id); return up === undefined ? 0 : 1 + level(up); };
   // Parents first. The order inside a level has no effect: `net.items` is sorted.
@@ -112,7 +133,7 @@ export function keepPrevious(net: Network, old: Drawing, match: Match, released:
   const wrapped = [...items].reverse().filter(b => b.kind === 'group' && !stage.bodies.has(b.id));
   for (const group of wrapped) if (membersOf(stage, group.id).length) {
     // The smaller pad only where the wider frame meets a neighbour.
-    const others = (pad: number) => { const box = wrap(stage, group, pad); return meets(stage, group.parent, box, GAPS.at(-1)!) ?? (group.parent !== undefined && !stage.bodies.has(group.parent) ? undefined : hold(stage, group.parent, [box], GAPS.at(-1)!)); };
+    const others = (pad: number) => { const box = wrap(stage, group, pad); return meets(stage, group.parent, box, GAPS.at(-1)!) ?? hold(stage, group.parent, [box], GAPS.at(-1)!); };
     const pad = [PAD, 10].find(p => typeof others(p) !== 'string') ?? PAD;
     stage = apply(stage, { bodies: [wrap(stage, group, pad)], pins: [] });
     elsewhere.add(group.id);
@@ -125,7 +146,7 @@ export function keepPrevious(net: Network, old: Drawing, match: Match, released:
     else if (grown.bodies.length) { stage = apply(stage, grown); }
   }
 
-  // A box whose content no longer fits grows about its middle; its ports go with their sides.
+  // A box whose content no longer fits grows (`growths`).
   for (const item of items) {
     const body = stage.bodies.get(item.id), was = match.bodies.get(item.id);
     if (!body || !was) continue;
@@ -135,24 +156,12 @@ export function keepPrevious(net: Network, old: Drawing, match: Match, released:
     // The old box first: the name stays where it was, or it moves between the ports.
     const place = node ? [body.titleBox, seatedName(body, own)].find(r => nameClear(body, r, own)) : undefined;
     if (place) { stage = apply(stage, { bodies: [{ ...body, titleBox: place }], pins: [] }); continue; }
-    const { wide, high } = node ? nameShortage(body, own) : { wide: Math.max(0, Math.ceil((body.title.w + 12 - body.w) / 2)), high: 0 };
-    if (wide || high) {
-      const change = stretch(stage, body, { ...(wide ? body.mesh ? { E: 2 * wide } : { W: wide, E: wide } : {}), ...(high ? { N: high, S: high } : {}) });
-      const next = apply(stage, change), box = outline(next, change.bodies[0]!);
-      const outer = around(next, item.parent, box, item.id, outline(stage, body));
-      if (typeof outer === 'string') { refused.push(`The content of ${item.kind} ${item.id} no longer fits its box, and the box cannot grow: ${outer}`); continue; }
-      stage = apply(next, outer);
-      for (const p of change.pins) ports.set(p.id, p.active ? 'edited' : 'grown');
-    }
-    const next = stage.bodies.get(item.id)!, copy = { ...next };
-    if (node) copy.titleBox = seatedName(next, pinsOf(stage, item.id));
-    else if (item.kind === 'group') {
-      const fitted = frameTitle(stage, copy, old.links, outline(stage, body));
-      if (!fitted) { refused.push(`The title of group ${item.id} has no free place`); continue; }
-      stage = apply(stage, fitted);
-      continue;
-    }
-    stage = apply(stage, { bodies: [copy], pins: [] });
+    const ways = fitted(stage, body, old.links);
+    if (typeof ways === 'string') { refused.push(ways); continue; }
+    if (ways.length > 1) growable.set(item.id, ways.length);
+    const change = ways[Math.min(pick(item.id), ways.length - 1)]!;
+    for (const p of change.pins) if (p.owner === item.id) ports.set(p.id, p.active ? 'edited' : 'grown');
+    stage = apply(stage, change);
   }
 
   // A port with its first link looks for its best place. A port whose new box does not fit looks for another one.
@@ -167,7 +176,7 @@ export function keepPrevious(net: Network, old: Drawing, match: Match, released:
       if (typeof grown === 'string') fits = false; else stage = apply(stage, grown);
     }
     if (fits && !(pin.active && !was!.active)) continue;
-    if (was) ports.set(pin.id, fits ? 'spare' : 'edited');
+    if (was) ports.set(pin.id, 'edited');
     loose.push({ pin, ...(now ? { old: now } : {}) });
   }
   const free = new Set(loose.map(l => l.pin.id));
@@ -176,10 +185,9 @@ export function keepPrevious(net: Network, old: Drawing, match: Match, released:
   const wires: Wire[] = [], owner = new Map(net.pins.map(p => [p.id, p.owner]));
   const parents = (id: string): string[] => { const up = parentOf.get(id); return [id, ...(up === undefined ? [] : parents(up))]; };
   const relaxed = (id: string) => released.size > 0 && parents(owner.get(id)!).some(b => released.has(b));
-  const known = new Set([...old.links.map(w => w.id), ...old.items.flatMap(b => b.mesh?.map(([id]) => id) ?? [])]);
   for (const link of net.links) {
     const was = match.links.get(link.id), a = stage.pins.get(link.from), b = stage.pins.get(link.to);
-    if (!was) { links.set(link.id, match.former.has(link.id) || known.has(link.id) ? 'edited' : 'new'); continue; }
+    if (!was) { links.set(link.id, match.edit.added.has(link.id) ? 'new' : 'edited'); continue; }
     const from = match.pins.get(link.from)!, to = match.pins.get(link.to)!;
     const still = (p: Terminal | undefined, q: Terminal) => p && p.side === q.side && Math.abs(center(p).x - center(q).x) < eps && Math.abs(center(p).y - center(q).y) < eps;
     if (!still(a, from) || !still(b, to)) { links.set(link.id, relaxed(link.from) || relaxed(link.to) ? 'relaxed' : 'edited'); continue; }
@@ -195,6 +203,6 @@ export function keepPrevious(net: Network, old: Drawing, match: Match, released:
       ...(label && was.labelSegment !== undefined ? { labelSegment: was.labelSegment } : {}), ...(was.trace !== undefined && was.primary === link.primary ? { trace: was.trace } : {}),
       ...(was.outerEnds && !centred ? { outerEnds: was.outerEnds } : {}) });
   }
-  return { stage: { ...stage, wires }, loose, links, ports, refused };
+  return { stage: { ...stage, wires }, loose, links, ports, growths: growable, refused };
 }
 

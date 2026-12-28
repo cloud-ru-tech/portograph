@@ -101,8 +101,7 @@ export function describe(net: Network, old: Drawing, next: Drawing, match: Match
   work: IncrementalReport['work'], fallback?: string[]): IncrementalReport {
   const byId = <T extends { id: string }>(list: readonly T[]) => [...list].sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
   const keptBodies = new Set([...match.bodies.values()].map(b => b.id)), keptPins = new Set([...match.pins.values()].map(p => p.id));
-  const before = routes(old), after = routes(next), oldLinks = new Set(before.keys()), newLinks = new Set(after.keys());
-  const only = (a: ReadonlySet<string>, b: ReadonlySet<string>) => [...a].filter(id => !b.has(id)).sort();
+  const before = routes(old), after = routes(next), { edit } = match;
   const named = (list: readonly { id: string; kind: string }[]) => (kind: string, kept: { has(id: string): boolean }) => list.filter(b => b.kind === kind && !kept.has(b.id)).map(b => b.id).sort();
   const objects = (d: Pick<Network, 'items' | 'pins'>, bodies: { has(id: string): boolean }, pins: { has(id: string): boolean }, links: string[]): ObjectChange => ({
     nodes: named(d.items)('node', bodies), groups: named(d.items)('group', bodies), ports: named(d.pins)('named', pins), links,
@@ -122,15 +121,15 @@ export function describe(net: Network, old: Drawing, next: Drawing, match: Match
     const from = { side: was.side, ...center(was) }, to = { side: p.side, ...center(p) }, a = match.bodies.get(p.owner), b = bodies.get(p.owner)!;
     // The way of a node that kept its size is the way of its ports.
     const way = a && a.w === b.w && a.h === b.h ? { x: b.x - a.x, y: b.y - a.y } : { x: 0, y: 0 };
-    if (from.side !== to.side || !near({ x: from.x + way.x, y: from.y + way.y }, to)) movedPorts.push({ id: p.id, from, to, cause: causes.ports.get(p.id) ?? (was.active ? 'relaxed' : 'grown') });
+    if (from.side !== to.side || !near({ x: from.x + way.x, y: from.y + way.y }, to)) movedPorts.push({ id: p.id, from, to, cause: edit.spare.has(p.id) ? 'spare' : causes.ports.get(p.id) ?? (was.active ? 'relaxed' : 'grown') });
   }
   const reroutedLinks = [...after].sort(([a], [b]) => a < b ? -1 : 1).flatMap(([id, route]) => {
-    const wire = match.links.get(id), was = route.bus ? before.get(id) : wire && { bus: false, runs: [wire.points] };
+    const wire = match.links.get(id), was = route.bus ? before.get(match.partners.get(id) ?? '') : wire && { bus: false, runs: [wire.points] };
     if (was && sameRoute(was, route)) return [];
     // A link that is as it was moved with the objects round it; one without its old wire was edited.
-    return [{ id, cause: !oldLinks.has(id) ? 'new' as const : causes.links.get(id) ?? (wire || (route.bus && was?.bus) ? 'relaxed' as const : 'edited' as const) }];
+    return [{ id, cause: edit.added.has(id) ? 'new' as const : causes.links.get(id) ?? (wire || (route.bus && was?.bus) ? 'relaxed' as const : 'edited' as const) }];
   });
-  const added = objects(net, match.bodies, match.pins, only(newLinks, oldLinks)), removed = objects(old, keptBodies, keptPins, only(oldLinks, newLinks));
+  const added = objects(net, match.bodies, match.pins, [...edit.added].sort()), removed = objects(old, keptBodies, keptPins, [...edit.removed].sort());
   const still = ![movedNodes, resized, movedPorts, reroutedLinks, ...Object.values(added), ...Object.values(removed)].some(list => list.length);
   const crossings = { before: countCrossings(old), after: countCrossings(next) };
   return {

@@ -13,7 +13,7 @@ import type { Kept } from './keep.js';
 import type { Match } from './match.js';
 import type { LinkCause, PortCause } from './report.js';
 import { inLine, seatOptions, segment, type Aim } from './seats.js';
-import { apply, effort, GAPS, holds, hull, membersOf, motion, outline, pinsOf, rooms, type Motion, type Stage } from './stage.js';
+import { apply, GAPS, holds, hull, membersOf, motion, outline, pinsOf, pushOf, rooms, type Motion, type Stage } from './stage.js';
 import { lineFault, seatUnit, spotsFor, unitOf, violation, type Far, type Unit } from './units.js';
 import { captioned, drawWire, fits, type WireWork } from './wires.js';
 import type { Body, Drawing, Network, Pin, Point, Terminal, Wire } from '../types.js';
@@ -38,13 +38,21 @@ export function taskOf(net: Network, old: Drawing, match: Match, kept: Kept, rel
   return { net, old, match, kept, units: roots.map(root => unitOf(net, root)), released, unit, outward, places: new Map() };
 }
 /** `moved`: the old nodes with another centre, and the sum of their ways in px. `pushed`: the effort of the moves (`effort`),
- * where the objects of the edit count without their way: the quality of their place comes first. */
-export interface Drawn { drawing: Drawing; metrics: Metrics; moved: Motion; pushed: number; obstructed: number; detours: number; astray: number; untidy: number;
+ * where the objects of the edit count without their way: the quality of their place comes first. A node that only grew
+ * counts there only beside others that move (`pushOf`). `dragged`: the linked ports that went with a side of a grown node
+ * or frame. `lost`: the preferred relations that held between the standing objects and do not hold now. */
+export interface Drawn { drawing: Drawing; metrics: Metrics; moved: Motion; pushed: number; dragged: number; lost: number; obstructed: number; detours: number; astray: number; untidy: number;
   links: Map<string, LinkCause>; ports: Map<string, PortCause> }
 
+/** Why there is no drawing. `at`: the objects at the ends of the links without a route, or the owner of a port without a
+ * place; another choice there can help. */
+export interface Fault { errors: string[]; at?: ReadonlySet<string> }
+
 /** One complete drawing for a choice, or the reasons why there is none. */
-export function propose({ net, old, match, kept, units, released, unit, outward, places }: Task, choice: Choice, counts: Map<string, number>, wireWork: WireWork): Drawn | { errors: string[] } {
+export function propose({ net, old, match, kept, units, released, unit, outward, places }: Task, choice: Choice, counts: Map<string, number>, wireWork: WireWork): Drawn | Fault {
   let stage = kept.stage;
+  for (const [id, count] of kept.growths) counts.set('grow ' + id, count);
+  if (kept.refused.length) return { errors: kept.refused };
   const moves = kept.stage.give !== undefined, ports = new Map(kept.ports);
   const picked = <T>(key: string, list: readonly T[]) => { counts.set(key, list.length); return list[Math.min(choice.get(key) ?? 0, list.length - 1)]; };
   const pins = new Map(net.pins.map(p => [p.id, p])), ends = frameEnds(net.items);
@@ -84,7 +92,7 @@ export function propose({ net, old, match, kept, units, released, unit, outward,
     const option = pin.active ? picked('seat ' + pin.id, options) : options[0];
     if (!option) {
       const linked = pinsOf(stage, body.id).filter(p => p.active).map(p => p.id);
-      return { errors: [`No free place for port ${pin.id} on ${body.kind} ${body.id}: no side has room, and the box cannot grow beside ${linked.length ? 'linked ports ' + linked.slice(0, 4).join(', ') : 'its neighbours'}`] };
+      return { at: new Set([body.id]), errors: [`No free place for port ${pin.id} on ${body.kind} ${body.id}: no side has room, and the box cannot grow beside ${linked.length ? 'linked ports ' + linked.slice(0, 4).join(', ') : 'its neighbours'}`] };
     }
     stage = apply(apply(stage, option), { bodies: [], pins: [option.seat, ...option.yielded] });
     for (const p of option.yielded) ports.set(p.id, 'yielded');
@@ -156,10 +164,9 @@ function obstructed(w: Wire, stage: Stage, boxes: ReturnType<typeof newBoxes>, e
 
 /** Draw the wires that have no route, finish the texts and the canvas, and check the whole drawing. */
 function connect(net: Network, old: Drawing, match: Match, kept: Kept, units: readonly Unit[], released: ReadonlySet<string>, stage: Stage, unit: number, work: WireWork,
-  ports: Map<string, PortCause>): Drawn | { errors: string[] } {
+  ports: Map<string, PortCause>): Drawn | Fault {
   const scene = { items: net.items.map(b => stage.bodies.get(b.id)!), pins: net.pins.map(p => stage.pins.get(p.id)!) };
   const ends = frameEnds(net.items), boxes = newBoxes(old, stage), links = new Map(kept.links), wires = new Map<string, Wire>();
-  const stood = new Map(old.items.map(b => [b.id, b]));
   const draw = (): Drawing => compose(net, scene, net.links.flatMap(l => wires.get(l.id) ?? []));
   let count = 0;
   const carried: Wire[] = [];
@@ -202,7 +209,7 @@ function connect(net: Network, old: Drawing, match: Match, kept: Kept, units: re
     return !!w;
   };
   const bare = () => missing.filter(l => !wires.has(l.id));
-  const failed = () => ({ errors: bare().map(l => `No free route for link ${l.id} beside the links that stay${work.exhausted > spent || used() >= MOST ? ' within the search limit' : ''}`) });
+  const failed = (): Fault => ({ at: new Set(bare().flatMap(l => [stage.pins.get(l.from)!.owner, stage.pins.get(l.to)!.owner])), errors: bare().map(l => `No free route for link ${l.id} beside the links that stay${work.exhausted > spent || used() >= MOST ? ' within the search limit' : ''}`) });
   for (const link of missing) if (used() >= MOST) return failed(); else redraw(link);
   // The second round gives each link one more search beside all the others. A link that has no route yet comes first,
   // since the drawing fails without it.
@@ -219,8 +226,19 @@ function connect(net: Network, old: Drawing, match: Match, kept: Kept, units: re
   if (errors.length) return { errors };
   // One node is the jog that is never a detour (`excursionUnits` of the placement trial).
   const detours = finished.links.filter(w => links.has(w.id) && w.from !== w.to && routeLength(w) - reach(w) > unit).length;
-  const moved = motion({ bodies: stood }, { bodies: finished.items, pins: [] }), placed = new Set(units.flatMap(u => released.has(u.root.id) ? [] : u.items.map(b => b.id)));
-  return { drawing: finished, metrics, obstructed: count, detours, ...untidyPlaces(old, stage, units), links, ports, moved, pushed: effort({ nodes: moved.nodes, way: motion({ bodies: stood }, { bodies: finished.items.filter(b => !placed.has(b.id)), pins: [] }).way }) };
+  const placed = new Set(units.flatMap(u => released.has(u.root.id) ? [] : u.items.map(b => b.id)));
+  return { drawing: finished, metrics, obstructed: count, detours, ...untidyPlaces(old, stage, units), links, ports, ...motions(old, finished, placed), lost: match.lost(finished) };
+}
+
+/** How far the standing objects moved. `placed`: the objects of the edit. */
+function motions(old: Drawing, { items, pins }: Drawing, placed: ReadonlySet<string>): Pick<Drawn, 'moved' | 'pushed' | 'dragged'> {
+  const stood = { bodies: new Map(old.items.map(b => [b.id, b])) }, seats = new Map(old.pins.map(p => [p.id, p]));
+  const grew = (b: Body) => { const was = stood.bodies.get(b.id); return !!was && (was.w !== b.w || was.h !== b.h) && holds(b, was); };
+  const grown = new Set(items.filter(grew).map(b => b.id)), others = items.filter(b => !grown.has(b.id));
+  const left = (p: Terminal) => { const was = seats.get(p.id); return p.active && was?.active && (was.side !== p.side || Math.hypot(center(was).x - center(p).x, center(was).y - center(p).y) > eps); };
+  const way = (list: readonly Body[]) => motion(stood, { bodies: [...list], pins: [] });
+  return { moved: way(items), dragged: pins.filter(p => grown.has(p.owner) && left(p)).length,
+    pushed: pushOf({ nodes: way(others).nodes, way: way(others.filter(b => !placed.has(b.id))).way }, way(items.filter(b => grown.has(b.id)))) };
 }
 
 /** What a reader sees as untidy round the new and the grown boxes. `astray`: new items in line with no member of their

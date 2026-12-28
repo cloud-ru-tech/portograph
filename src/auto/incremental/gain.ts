@@ -7,7 +7,9 @@ import type { Nearby, Relax } from './relax.js';
 /** The clear gain (I1 of the design): when a level 2 drawing replaces a valid level 1 drawing.
  *
  * Only crossings and severe detours count, never the cost alone. Both are counted on the links of the edit too: an old
- * drawing that was poor before the edit gives no permission to draw it again. A gain is never bought: the drawing has no
+ * drawing that was poor before the edit gives no permission to draw it again. A link of the edit is one that the author
+ * added or changed, or that ends on a new or changed object (`AuthoredEdit.wires`); a link that only lost its route is
+ * none. A gain is never bought: the drawing has no
  * more bends, no more clear detours and no more objects out of their row and column than the one of level 1. */
 export interface GainLimit {
   /** The least number of crossings that go, in all and for each moved node. */
@@ -48,8 +50,9 @@ export function gainOf(base: Drawn, own: ReadonlySet<string>, unit: number) {
 }
 
 /** Whether the links of the edit have enough crossings or a severe detour, so that a gain is possible at all. */
-export function hopeful(base: Drawn, unit: number, limit: GainLimit) {
-  const { mine, mineSevere } = faults(base, new Set(base.links.keys()), unit);
+export function hopeful(base: Drawn, own: ReadonlySet<string>, unit: number, limit: GainLimit) {
+  if (!own.size) return false;
+  const { mine, mineSevere } = faults(base, own, unit);
   return mine >= limit.crossings || mineSevere > 0;
 }
 

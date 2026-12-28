@@ -156,9 +156,8 @@ function selection({incremental,recommended,alternatives,refused}:LayoutSearch) 
 }
 
 /** The short text form of the incremental report. */
-function changes({movedNodes,reroutedLinks,crossings}:IncrementalReport) {
-  const added=reroutedLinks.filter(l=>l.cause==='new').length;
-  return 'Moved nodes: '+movedNodes.length+', rerouted links: '+(reroutedLinks.length-added)+', new links: '+added+
+function changes({added,movedNodes,reroutedLinks,crossings}:IncrementalReport) {
+  return 'Moved nodes: '+movedNodes.length+', rerouted links: '+reroutedLinks.filter(l=>l.cause!=='new').length+', new links: '+added.links.length+
     ', crossings: '+crossings.before+' before, '+crossings.after+' after';
 }
 

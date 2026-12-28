@@ -14,6 +14,8 @@ export interface Stage {
   wires: readonly Wire[];
   /** What the standing objects may give up. Absent at level 1: nothing. */
   give?: Give;
+  /** No standing box grows and no port gives its place to another one: the first try after a removal. */
+  firm?: boolean;
 }
 /** The freedom of level 2, the smallest first. `ports`: a side with linked ports can move outward with them, while the
  * centre of a node stays. `nodes`: a node can shift aside for a box beside it. `frames`: a frame can too, with all that
@@ -82,6 +84,40 @@ export function stretch(stage: Stage, body: Body, by: Partial<Record<Face, numbe
   const pins = pinsOf(stage, body.id).filter(p => shift[p.side].some(d => d))
     .map(p => ({ ...p, x: p.x + shift[p.side][0], y: p.y + shift[p.side][1] }));
   return { bodies: [next], pins };
+}
+
+/** The effort of a drawing where some nodes only grew. While no other node moves, a grown one can shift its centre freely:
+ * its linked ports count more. When others move, all motion counts. */
+export const pushOf = (others: Motion, grown: Motion) => others.nodes ? effort({ nodes: others.nodes + grown.nodes, way: others.way + grown.way }) : 0;
+
+/** The parts of a growth that the left or the upper side takes, the best first. Two equal parts keep the centre. */
+const SHARES = [0.5, 1, 0, 0.75, 0.25];
+
+/** The ways to make `body` larger by `wide` and `high` px, the best first, or the reason why there is none. This is the one
+ * rule for a node and a frame, whatever makes them grow: a side with a linked port stays, and no neighbour moves. With
+ * `give`, less motion of the others comes first, then linked ports that stay, then the old centre.
+ * `room` makes the room round the grown box. `centre`: only the growth that keeps the centre (I4 of the design). */
+export function growths(stage: Stage, body: Body, { wide, high }: { wide: number; high: number }, room: (next: Stage, grown: Body) => Change | string, centre = false): Change[] | string {
+  const parts = (n: number) => (n ? centre ? [0.5] : SHARES : [0]).map(part => { const low = Math.ceil(part * n); return [low, n - low] as const; });
+  // A bus has its title at its left end, so it grows to the right.
+  const across = body.mesh && !centre ? [[0, wide] as const] : parts(wide);
+  return sides(stage, body, across.flatMap(([W, E]) => parts(high).map(([N, S]) => ({ N, S, W, E }))), room);
+}
+/** The same for given moves of the sides. */
+export function sides(stage: Stage, body: Body, moves: readonly Partial<Record<Face, number>>[], room: (next: Stage, grown: Body) => Change | string): Change[] | string {
+  if (stage.firm) return 'the edit only removes objects';
+  const found: { change: Change; key: number[] }[] = [];
+  let reason: string | undefined;
+  for (const [i, by] of moves.entries()) {
+    const change = stretch(stage, body, by), linked = change.pins.filter(p => p.active), [grown] = change.bodies;
+    if (linked.length && !stage.give?.ports) { reason ??= `linked port ${linked[0]!.id} holds its side`; continue; }
+    const next = apply(stage, change), outer = room(next, grown!);
+    if (typeof outer === 'string') { reason ??= outer; continue; }
+    const others = motion(next, { ...outer, bodies: outer.bodies.filter(b => b.id !== body.id) }), own = motion(stage, change);
+    found.push({ change: merge(change, outer), key: [pushOf(others, own), Math.sign(linked.length), own.way, i] });
+  }
+  if (!found.length) return reason ?? 'no side can move';
+  return found.sort((a, b) => a.key.reduce((n, v, i) => n || v - b.key[i]!, 0)).map(({ change }) => change);
 }
 
 /** `id` and all that is in it, `v` px aside. */
@@ -183,22 +219,26 @@ export function push(members: readonly { b: Body; box: Rect }[], box: Rect, gap:
   return new Map([...way].map(([id, d]) => [id, { x: flat ? sign * d : 0, y: flat ? 0 : sign * d }]));
 }
 
-/** The frames that grow so that `parent` holds each box of `content`, or the reason why they cannot. At level 1 a frame
+/** The frames that grow so that `parent` holds each box of `content`, or the reason why they cannot. A new group without a
+ * box yet needs no growth: it gets its frame round its members (`wrap`). At level 1 a frame
  * grows only when no sibling moves and no linked port leaves its place: it keeps `gap` px from each sibling, or the
  * smaller distance that it had. */
 export function hold(stage: Stage, parent: string | undefined, boxes: readonly Rect[], gap: number): Change | string {
   if (parent === undefined) return { bodies: [], pins: [] };
-  const content = hull(boxes), frame = stage.bodies.get(parent)!, t = frame.titleBox, need = expand(content, INNER);
+  const frame = stage.bodies.get(parent);
+  if (!frame) return { bodies: [], pins: [] };
+  const content = hull(boxes), t = frame.titleBox, need = expand(content, INNER);
   const titled = frame.title.text ? t.h + 10 : 0, below = t.y + t.h / 2 > frame.y + frame.h / 2;
   const by: Partial<Record<Face, number>> = {};
   if (need.x < frame.x - eps) by.W = Math.ceil(frame.x - content.x + PAD);
   if (right(need) > right(frame) + eps) by.E = Math.ceil(right(content) - right(frame) + PAD);
   if (need.y < frame.y - eps) by.N = Math.ceil(frame.y - content.y + PAD + (below ? 0 : titled));
   if (bottom(need) > bottom(frame) + eps) by.S = Math.ceil(bottom(content) - bottom(frame) + PAD + (below ? titled : 0));
-  const sides = Object.keys(by) as Face[], change: Change = sides.length ? stretch(stage, frame, by) : { bodies: [], pins: [] };
+  const change: Change = Object.keys(by).length ? stretch(stage, frame, by) : { bodies: [], pins: [] };
   const next = change.bodies[0] ?? frame;
   if (frame.title.text && boxes.some(r => overlaps(expand(next.titleBox, 4), r))) return `the title of group ${parent} is in the way`;
-  if (!sides.length) return change;
+  if (!change.bodies.length) return change;
+  if (stage.firm) return `group ${parent} does not grow after a removal`;
   const linked = stage.give?.ports ? undefined : pinsOf(stage, parent).find(p => p.active && by[p.side]);
   if (linked) return `group ${parent} cannot grow: linked port ${linked.id} holds its side`;
   const own = pinsOf(stage, parent).map(p => change.pins.find(q => q.id === p.id) ?? p), box = hull([next, ...own]);

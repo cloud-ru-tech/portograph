@@ -3,7 +3,7 @@ import { enters } from '../box.js';
 import { separation } from '../frames.js';
 import { center, seatedName, sizeOnFace } from '../place.js';
 import { expand, overlaps } from '../routing/labels.js';
-import { apply, bottom, GAPS, holds, hull, membersOf, nameClear, nameShortage, normal, outline, pinsOf, right, rooms, stretch, type Change, type Stage } from './stage.js';
+import { apply, bottom, GAPS, growths, holds, hull, membersOf, nameClear, nameShortage, normal, outline, pinsOf, right, rooms, type Change, type Stage } from './stage.js';
 import type { Body, Face, Pin, Point, Rect, Terminal } from '../types.js';
 
 /** Where a port stands that has no place yet: a spare port with its first link, a new port, or an unnamed end of a new
@@ -74,7 +74,7 @@ export const crosses = (a: Point, b: Point, c: Point, d: Point) => turn(a, b, c)
  * another one on the same box: only linked ports stay (I4). `old` is the place that a spare port had. The list is empty
  * when no face has room and the node cannot grow. */
 export function seatOptions(stage: Stage, body: Body, pin: Pin, aims: readonly Aim[], unit: number, outward: boolean, old?: Terminal): SeatOption[] {
-  const found = freeSeats(stage, body, pin, aims, unit, outward, old), idle = pin.active && !body.mesh ? pinsOf(stage, body.id).filter(p => !p.active && p.id !== pin.id) : [];
+  const found = freeSeats(stage, body, pin, aims, unit, outward, old), idle = pin.active && !body.mesh && !stage.firm ? pinsOf(stage, body.id).filter(p => !p.active && p.id !== pin.id) : [];
   if (!idle.length) return found;
   const gone = new Set(idle.map(p => p.id)), bare = { ...stage, pins: new Map([...stage.pins].filter(([id]) => !gone.has(id))) };
   for (const option of freeSeats(bare, body, pin, aims, unit, outward, old)) {
@@ -145,7 +145,7 @@ function nameRoom(stage: Stage, body: Body, seat: Terminal): (Change & { seat: T
   const pins = [...pinsOf(stage, body.id).filter(p => p.id !== seat.id), seat];
   const { wide, high } = nameShortage(body, pins);
   const out = normal[seat.side], moved = { ...seat, x: seat.x + out.x * wide, y: seat.y + out.y * high };
-  const change = widen(stage, body, { W: wide, E: wide, N: high, S: high }, moved);
+  const change = widen(stage, body, { wide: 2 * wide, high: 2 * high }, moved);
   if (!change) return;
   const next = apply(stage, change), host = next.bodies.get(body.id)!, all = [...pinsOf(next, body.id).filter(p => p.id !== seat.id), moved];
   const titleBox = seatedName(host, all);
@@ -153,14 +153,15 @@ function nameRoom(stage: Stage, body: Body, seat: Terminal): (Change & { seat: T
   return { bodies: [...change.bodies.filter(b => b.id !== body.id), { ...host, titleBox }], pins: change.pins, seat: moved };
 }
 
-/** A node with its sides moved outward and the room for it, or undefined when a linked port on such a side, a neighbour
- * or a frame prevents it. `seat` is the new port on the moved side, when its place is known. */
-function widen(stage: Stage, body: Body, by: Record<Face, number>, seat: Terminal | Pin): Change | undefined {
-  if (!by.W && !by.E && !by.N && !by.S) return { bodies: [], pins: [] };
-  if (!stage.give?.ports && pinsOf(stage, body.id).some(p => p.id !== seat.id && p.active && by[p.side])) return;
-  const change = stretch(stage, body, by), next = apply(stage, change), box = hull([outline(next, change.bodies[0]!), ...('side' in seat ? [seat] : [])]);
-  const free = rooms(next, body.parent, box, GAPS.at(-1)!, body.id, outline(stage, body));
-  return typeof free === 'string' ? undefined : { bodies: [...change.bodies, ...free[0]!.bodies], pins: [...change.pins, ...free[0]!.pins] };
+/** A node that grows for a port about its centre, with the room for it, or undefined when a linked port on such a side, a
+ * neighbour or a frame prevents it. `seat` is the new port on the moved side, when its place is known. */
+function widen(stage: Stage, body: Body, by: { wide: number; high: number }, seat: Terminal | Pin): Change | undefined {
+  if (!by.wide && !by.high) return { bodies: [], pins: [] };
+  const found = growths(stage, body, by, (next, grown) => {
+    const free = rooms(next, body.parent, hull([outline(next, grown), ...('side' in seat ? [seat] : [])]), GAPS.at(-1)!, body.id, outline(stage, body));
+    return typeof free === 'string' ? free : free[0]!;
+  }, true);
+  return typeof found === 'string' ? undefined : found[0];
 }
 
 /** A node that grows on both sides of its centre until the face has a slot, or undefined. A linked port on a side that
@@ -175,5 +176,5 @@ function grow(stage: Stage, body: Body, pin: Pin, side: Face, size: { w: number;
   const low = lo - (before - half - CORNER), high = after + half + CORNER - hi;
   const by = Math.ceil(Math.max(0, body.mesh ? high : Math.min(low, high)));
   if (!by) return;
-  return widen(stage, body, flat ? { W: by, E: by, N: 0, S: 0 } : { N: by, S: by, W: 0, E: 0 }, pin);
+  return widen(stage, body, flat ? { wide: 2 * by, high: 0 } : { wide: 0, high: 2 * by }, pin);
 }
