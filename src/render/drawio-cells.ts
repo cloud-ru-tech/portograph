@@ -185,12 +185,11 @@ export function leanRun(line: readonly Point[], run: number, square?: number): {
 /**
  * What makes a label turn with its link: the lean of its run, when its text is upright, and `labelAutoRotate`. The label takes the key when
  * draw.io then gives it the drawn angle, at each zoom. The last question is about the line of the file, so after the lean. For a label as
- * near to a run of another angle the answer is no, and the label keeps its drawn angle.
+ * near to a run of another angle the answer is no, and the label keeps its drawn angle. The lean stays, because the answer is about that line.
  */
 export function labelTurn(line: readonly Point[], x: number, { y, rest, run, along }: ReturnType<typeof linkLabelPlace>, angle: number, square?: number): ReturnType<typeof leanRun> & { key: { labelAutoRotate?: 1 } } {
-  const still = { corners: line.slice(1, -1), key: {} };
-  if (!along) return still;
-  const lean = angle === -90 ? leanRun(line, run, square) : { corners: still.corners }, a = line[0]!, b = line.at(-1)!;
+  if (!along) return { corners: line.slice(1, -1), key: {} };
+  const lean = angle === -90 ? leanRun(line, run, square) : { corners: line.slice(1, -1) }, a = line[0]!, b = line.at(-1)!;
   const final = [{ ...a, x: a.x + (lean.exitDx ?? 0) }, ...lean.corners, { ...b, x: b.x + (lean.entryDx ?? 0) }], { at, ux, uy } = editorPlace(final, x);
-  return oneAngle(final, { x: at.x + y * uy + rest.x, y: at.y - y * ux + rest.y }) ? { ...lean, key: { labelAutoRotate: 1 } } : still;
+  return { ...lean, key: oneAngle(final, { x: at.x + y * uy + rest.x, y: at.y - y * ux + rest.y }) ? { labelAutoRotate: 1 } : {} };
 }

@@ -731,6 +731,27 @@ describe('the lines and labels of a draw.io file', () => {
     expect(drawioProblems(doc, xml.replace('labelAutoRotate=1;', ''), d)).toEqual([`the label of ${link} does not turn with its link in draw.io`]);
   });
 
+  it('judges a tie of a turned label on the line that the writer leans', async () => {
+    const { parse } = await import('../../src/input.js');
+    const { autoLayout, renderAutoDrawio } = await import('../../src/auto/index.js');
+    const doc = parse('nodes: {a: {}, b: {}}\nlinks: [[a,b,{label: i}]]'), base = autoLayout(doc, { fast: true }).recommended.drawing;
+    /** The text stands 9.5 px beside a vertical run, and the level run is `more` px further away. The lean takes 0.0001 px or so from that. */
+    const turned = (more: number) => {
+      const d = structuredClone(base), b = d.items.find(i => i.id === 'b')!, pin = d.pins.find(i => i.owner === 'b')!, wire = d.links[0]!;
+      const [start, end] = wire.points as [{ x: number; y: number }, { x: number; y: number }];
+      for (const thing of [b, b.titleBox, pin, end]) { thing.x += 80; thing.y += 80; }
+      d.canvas.w += 80; d.canvas.h += 80;
+      const x = start.x + 90.5 - more;
+      wire.points.splice(1, 0, { x, y: start.y }, { x, y: start.y + 80 });
+      wire.labelSegment = 1;
+      wire.labelBox = { x: x - 15, y: start.y + 9.5 + more - wire.labelBox!.w / 2, w: 11, h: wire.labelBox!.w };
+      const xml = renderAutoDrawio(d);
+      return { key: xml.includes('labelAutoRotate=1'), turned: xml.includes('rotation=-90;'), problems: drawioProblems(doc, xml, d) };
+    };
+    for (const more of [0.00105, 0.00111]) expect(turned(more), `${more}`).toEqual({ key: false, turned: true, problems: [] });
+    for (const more of [0.0012, 0.0015]) expect(turned(more), `${more}`).toEqual({ key: true, turned: true, problems: [] });
+  });
+
   it('follows a line in the order of travel, and lets a straight run have more points', async () => {
     const { parse } = await import('../../src/input.js');
     const { autoLayout, renderAutoDrawio } = await import('../../src/auto/index.js');

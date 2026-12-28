@@ -431,11 +431,13 @@ describe('the corners of a link in draw.io', () => {
     expect(level(0.0011)).toEqual({ ...still, key: 1 });
     for (const more of [0.0009, 1e-12, 0, -1e-12, -0.0011]) expect(level(more), `${more}`).toEqual(still);
     // Turned text 18 px beside a vertical run between two corners, and the upper level run `more` px further away. The lean brings that
-    // run 0.0001 px nearer.
+    // run 0.0001 px nearer, and stays when the label has no key.
     const three = [...line, p(0, 100)];
     const turned = (more: number) => key(three, 2 * 118 / 300 - 1, p(-18, more), -90);
     expect(turned(0.0012)).toEqual({ key: 1, corners: [p(100.0001, 0), p(100, 100)] });
-    for (const more of [0.00105, 0.0009, 0]) expect(turned(more), `${more}`).toEqual({ key: undefined, corners: three.slice(1, -1) });
+    for (const more of [0.00105, 0.0009]) expect(turned(more), `${more}`).toEqual({ key: undefined, corners: [p(100.0001, 0), p(100, 100)] });
+    // At no difference the level run comes first, so nothing leans.
+    expect(turned(0)).toEqual({ key: undefined, corners: three.slice(1, -1) });
     // Two runs of one direction, and a run of no length on a level run, give one angle.
     expect(key([p(0, 0), p(50, 0), p(100, 0)], 0, p(0, -8), 0).key).toBe(1);
     expect(key([p(0, 0), p(50, 0), p(50, 0), p(100, 0)], 0, p(0, -8), 0).key).toBe(1);
