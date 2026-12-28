@@ -47,9 +47,10 @@ export function repairs({ touched, beside, labels }: Nearby): Relax[][] {
     [{ released: none, give: { ports: true } }],
     // The two ends of a link part for its label. The objects behind them keep their rows.
     ...(labels ? [[{ released: none, give: { ports: true, gaps: true } }]] : []),
-    // One node looks for another place; or the nodes beside a new or a grown box shift aside, as a row does; or the
-    // frames beside a frame that grows shift too, each with all that is in it. The least motion decides.
-    [...[...touched, ...beside].map((id): Relax => ({ released: new Set([id]), give: { ports: true } })),
-      { released: none, give: { ports: true, nodes: true } }, { released: none, give: { ports: true, nodes: true, frames: true, gaps: true } }],
+    // The nodes beside a new or a grown box shift aside, as a row does; or the frames beside a frame that grows shift too,
+    // each with all that is in it; or one node looks for another place. The least motion decides. The two shifts come
+    // first, since on a large sheet the searches of the nodes can use up all the work (`LAST_SCANS`).
+    [{ released: none, give: { ports: true, nodes: true } }, { released: none, give: { ports: true, nodes: true, frames: true, gaps: true } },
+      ...[...touched, ...beside].map((id): Relax => ({ released: new Set([id]), give: { ports: true } }))],
   ];
 }
