@@ -29,8 +29,8 @@ stdout writes no saved layout, so set `--save-layout` to keep the chain of edits
 
 ## What stays
 
-- A node that was in the previous drawing keeps its place. Only a node that grows for its own longer name can
-  get another centre.
+- A node that was in the previous drawing and that the edit does not change keeps its place. A node that grows
+  for its own longer name can get another centre.
 - A group frame keeps its place. After a removal the gap stays, and no frame shrinks. A removal alone moves
   no node, frame or port, and no box grows for it, while a valid drawing of that kind exists. The title of a
   frame that grew goes back to the middle when it stood there before and the place is free.
@@ -42,8 +42,11 @@ stdout writes no saved layout, so set `--save-layout` to keep the chain of edits
 
 ## What can change
 
-- A new node or group takes free space near its neighbours. When there is none, it takes other free room in
-  its group, or its neighbours shift: the smaller motion wins.
+- A new node or group takes free space near its neighbours. When there is none, it takes any other free room
+  in its group.
+- A node that the edit puts in another group, or in a new group or duo, stays when its old place is good there.
+  Else it looks for a place as a new node does. Its way can be long, because it goes before any motion of a
+  node that the edit does not change.
 - A new port takes a free place on its node. The node box can grow for it. An idle port, one without
   a link, can give its place to it.
 - A frame grows when this moves no sibling.
@@ -57,7 +60,7 @@ stdout writes no saved layout, so set `--save-layout` to keep the chain of edits
 - A changed class or colour changes that object only. So does a changed label when it has room.
 - A link gets a new route when it is new, when it changed, or when a new or changed object stands on
   its old route.
-- Objects near the edit move when no valid drawing exists with all nodes in place. The layout takes the
+- Other objects near the edit move when no valid drawing exists with all of them in place. The layout takes the
   first of these steps that gives a valid drawing:
   1. A box grows together with its linked ports. No node moves.
   2. The two ends of a link part until its label has room between them. The end that moves takes the
@@ -92,7 +95,7 @@ The report gives the level of the result.
 | Level | Meaning |
 |---|---|
 | `0` | Each box, port and route stays. Only texts and the direction of a link can differ. The same topology gives the same saved layout, byte for byte. |
-| `1` | Each node of the previous drawing stays in place. A node with a longer name can grow there. |
+| `1` | Each node that the edit does not change stays in place. A node with a longer name can grow there, and a node in another or a new group can move. |
 | `2` | Objects near the edit moved, or only their linked ports, because no drawing at level 1 was valid or for a clear gain. |
 | `full` | No incremental drawing was valid, and `--allow-full` made an ordinary layout. |
 

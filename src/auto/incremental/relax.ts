@@ -6,8 +6,8 @@ import { violations } from './units.js';
 import type { Drawing, Network } from '../types.js';
 
 /** What may move at level 2. `released` nodes give up their place; the others give `give` (R-e of the design). `firm`: at
- * level 1, no standing box even grows. `anywhere`: at level 1, an object without a place beside the others takes any free room
- * of its frame. */
+ * level 1, no standing box even grows. `anywhere`: at level 1 and for a clear gain after it, an object without a place beside
+ * the others takes any free room of its frame. */
 export interface Relax { released: ReadonlySet<string>; give?: Give; firm?: boolean; anywhere?: boolean }
 
 /** The standing nodes that a level 2 drawing may move by name: at most so many ends of the edit, and so many of their

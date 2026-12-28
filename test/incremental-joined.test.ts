@@ -4,8 +4,9 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { autoLayout, linkIds, parseTopology, restoreFinalLayout, saveAutoLayout, stringifyInput, type IncrementalReport } from '../src/index.js';
 import { makeNetwork } from '../src/auto/index.js';
+import { levelOne } from '../src/auto/incremental/index.js';
 import { matchPrevious } from '../src/auto/incremental/match.js';
-import { orderForSearch } from '../src/auto/order.js';
+import { linkContent, orderForSearch } from '../src/auto/order.js';
 import type { InputDocument } from '../src/schema.js';
 import type { Drawing } from '../src/auto/types.js';
 import { edited } from '../scripts/edit-lib.mjs';
@@ -75,11 +76,16 @@ describe('an object of the edit without a place beside the others', () => {
     expect(report.level).toBe(1);
     expect(report.movedNodes.map(n => n.id)).toEqual(['l0', 'l2']);
   });
-  // A guard: the free room is far away here, and a shift of one node by 17 px is calmer.
-  it('stays where a small shift of a neighbour is less motion', () => {
+  // I1: the author changed the two nodes and not their neighbour, so their long way comes before a shift of it by 17 px.
+  it('takes a far place in the free room before an untouched node moves', () => {
     const report = edit('a-member-widened-after-pack', d => { d.duos = { pair: { nodes: ['core1', 'core2'], label: 'Pair' } } as InputDocument['duos']; });
-    expect(report.level).toBe(2);
-    expect(Math.max(...report.movedNodes.map(n => n.distance))).toBeLessThan(20);
+    expect(report).toMatchObject({ level: 1, movedNodes: [{ id: 'core1' }, { id: 'core2' }] });
+  });
+  it('is in reach of the search that the edit corpus takes as the proof of level 2', () => {
+    const d = parseTopology(readFileSync('goldens/synthetic/a-member-widened-after-pack.yaml', 'utf8')), next = structuredClone(d);
+    next.duos = { pair: { nodes: ['core1', 'core2'], label: 'Pair' } } as InputDocument['duos'];
+    const contents = (doc: InputDocument) => new Map(doc.links.map((link, i) => [linkIds(doc)[i]!, JSON.stringify(linkContent(link))]));
+    expect(levelOne(orderForSearch(makeNetwork(parseTopology(stringifyInput(next)))), drawn(d), { now: contents(next), was: contents(d) })).toBeDefined();
   });
 });
 

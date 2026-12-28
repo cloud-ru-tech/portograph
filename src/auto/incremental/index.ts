@@ -9,7 +9,6 @@ import { mend, type Failed } from './mend.js';
 import { propose, taskOf, type Choice, type Drawn, type Task } from './propose.js';
 import { nearby, repairs, type Relax } from './relax.js';
 import { describe, IncrementalLayoutError, type IncrementalReport } from './report.js';
-import { effort } from './stage.js';
 import type { WireWork } from './wires.js';
 import type { Candidate } from '../ranking.js';
 import type { Drawing, Network } from '../types.js';
@@ -40,8 +39,9 @@ type Better = (a: Drawn, b: Drawn) => boolean;
 
 /** Everything that the searches of one edit share. */
 interface Edit { net: Network; old: Drawing; match: Match; unit: number; outward: boolean; work: IncrementalReport['work'] }
-/** `crowded`: an object of the edit had no place beside the others in one of the drawings. */
-interface Found { best?: Drawn; trials: Drawn[]; reasons: string[]; kept: Kept; crowded?: boolean }
+/** `crowded`: an object of the edit had no place beside the others in one of the drawings.
+ * `anywhere`: `best` comes from the search in all free room (`Relax.anywhere`). */
+interface Found { best?: Drawn; trials: Drawn[]; reasons: string[]; kept: Kept; crowded?: boolean; anywhere?: boolean }
 
 const priceOf = (edit: Edit, d: Drawn) => d.metrics.cost + UNTIDY * d.untidy + WAY * d.moved.way / edit.unit;
 /** The order of valid drawings: the preferred relations of the standing objects, less motion of them, no linked port
@@ -119,9 +119,9 @@ function search(edit: Edit, relax: Relax, better: Better, proposals: number, sca
  * clear gain (`limit`).
  */
 export function layoutIncrement(net: Network, old: Drawing, contents?: Contents, limit: GainLimit = GAIN): { candidate: Candidate; report: IncrementalReport } {
-  const { base, level, reasons, edit, kept } = standing(net, old, contents);
+  const { base, level, reasons, edit, kept, anywhere } = standing(net, old, contents);
   if (!base) throw new IncrementalLayoutError(reasons);
-  const gain = level === 1 ? clearGain(edit, kept, base, limit) : undefined, { drawing, metrics, links, ports } = gain?.drawn ?? base;
+  const gain = level === 1 ? clearGain(edit, kept, base, limit, anywhere) : undefined, { drawing, metrics, links, ports } = gain?.drawn ?? base;
   const first: Candidate = { engine: 'general', variant: -1, strategy: 'incremental', drawing, metrics };
   const { candidate } = links.size ? correctEndExits(net, first, new Set(links.keys())) : { candidate: first };
   const report = describe(net, old, candidate.drawing, edit.match, { links, ports }, gain ? 2 : level, edit.work);
@@ -133,42 +133,47 @@ function editOf(net: Network, old: Drawing, contents?: Contents): Edit {
 }
 
 const FIRM: Relax = { released: new Set(), firm: true };
-/** The search of level 1. After a removal each box that stands keeps its size too, while a valid drawing exists so. */
+/** The search of level 1. After a removal each box that stands keeps its size too, while a valid drawing exists so. When an
+ * object of the edit has no place beside the others, all free room of its frame comes before level 2: the author changed that
+ * object, and no other node has to move for it. */
 function atPlace(edit: Edit, proposals: number, scans: number): Found {
   const firm = edit.match.edit.removal ? search(edit, FIRM, calmer(edit), proposals, scans, 2 * scans) : undefined;
-  return firm?.best ? firm : search(edit, { released: new Set() }, calmer(edit), proposals, scans, 2 * scans);
+  if (firm?.best) return firm;
+  const beside = search(edit, { released: new Set() }, calmer(edit), proposals, scans, 2 * scans);
+  if (beside.best || !beside.crowded) return beside;
+  const { best } = search(edit, { released: new Set(), anywhere: true }, calmer(edit), proposals, scans, 2 * scans);
+  return best ? { ...beside, best, anywhere: true } : beside;
 }
 
 /** The drawing with the least motion: at level 1, or at the first step of level 2 that has one. */
 function standing(net: Network, old: Drawing, contents?: Contents) {
-  const edit = editOf(net, old, contents), still = atPlace(edit, PROPOSALS, SCANS), { kept } = still;
+  const edit = editOf(net, old, contents), still = atPlace(edit, PROPOSALS, SCANS), { kept, anywhere } = still;
   let { reasons } = still;
-  if (still.best) return { edit, kept, base: still.best, level: 1 as const, reasons };
-  const roomy = still.crowded ? search(edit, { released: new Set(), anywhere: true }, calmer(edit), PROPOSALS, SCANS).best : undefined;
+  if (still.best) return { edit, kept, base: still.best, level: 1 as const, reasons, anywhere };
   const spent = edit.work.scans, left = () => REPAIR_SCANS - (edit.work.scans - spent);
   for (const step of repairs(nearby(net, old, edit.match, kept))) {
     const found = step.flatMap(relax => edit.work.scans < LAST_SCANS ? search(edit, relax, calmer(edit), PROPOSALS, left()) : []), better = calmer(edit);
     const base = found.flatMap(f => f.best ?? []).reduce<Drawn | undefined>((a, b) => a && !better(b, a) ? a : b, undefined);
-    // An object of the edit in the free room can go far from its old place, and a small shift of its neighbours can be calmer.
-    if (base) return roomy && effort(roomy.moved) <= effort(base.moved) ? { edit, kept, base: roomy, level: 1 as const, reasons } : { edit, kept, base, level: 2 as const, reasons };
+    if (base) return { edit, kept, base, level: 2 as const, reasons };
     // The reasons that stay when more objects may move are the ones that a reader can act on.
     const open = found.flatMap(f => f.reasons);
     if (open.length) reasons = [...new Set(open)];
   }
-  return { edit, kept, base: roomy, level: roomy ? 1 as const : 2 as const, reasons };
+  return { edit, kept, base: undefined, level: 2 as const, reasons };
 }
 
 /** The links of the edit that `base` had to draw. One that keeps its old route brings nothing new to read. */
 const ownLinks = ({ match }: Edit, base: Drawn) => new Set([...base.links.keys()].filter(id => match.edit.wires.has(id)));
 
-/** The drawings of each trial with a node near the edit in another place, compared with the valid drawing `base` of level 1. */
-function gains(edit: Edit, kept: Kept, base: Drawn): Gain[][] {
+/** The drawings of each trial with a node near the edit in another place, compared with the valid drawing `base` of level 1.
+ * They look for places in all free room when `base` needed that. */
+function gains(edit: Edit, kept: Kept, base: Drawn, anywhere = false): Gain[][] {
   const measure = gainOf(base, ownLinks(edit, base), edit.unit), found: Gain[][] = [], spent = edit.work.scans;
   const better: Better = (a, b) => (byGain(measure(a), measure(b)) || priceOf(edit, a) - priceOf(edit, b) + 1e-9) < 0;
   for (const relax of gainSteps(nearby(edit.net, edit.old, edit.match, kept))) {
     const left = GAIN_SCANS - (edit.work.scans - spent);
     if (left <= 0) break;
-    found.push(search(edit, relax, better, GAIN_PROPOSALS, left).trials.map(measure));
+    found.push(search(edit, { ...relax, anywhere }, better, GAIN_PROPOSALS, left).trials.map(measure));
   }
   return found;
 }
@@ -180,15 +185,15 @@ function choose(edit: Edit, base: Drawn, list: readonly Gain[], limit: GainLimit
   return list.filter(g => passes(g, limit) && keepsPreferences(edit.net, base.drawing, g.drawn.drawing)).reduce<Gain | undefined>((a, b) => a && order(a, b) <= 0 ? a : b, undefined);
 }
 
-function clearGain(edit: Edit, kept: Kept, base: Drawn, limit: GainLimit): Gain | undefined {
-  return hopeful(base, ownLinks(edit, base), edit.unit, limit) ? choose(edit, base, gains(edit, kept, base).flat(), limit) : undefined;
+function clearGain(edit: Edit, kept: Kept, base: Drawn, limit: GainLimit, anywhere?: boolean): Gain | undefined {
+  return hopeful(base, ownLinks(edit, base), edit.unit, limit) ? choose(edit, base, gains(edit, kept, base, anywhere).flat(), limit) : undefined;
 }
 
 /** The valid drawing of level 1 and the choice of each limit from the same trials: for the measurement of the limit. */
 export function compareLimits(net: Network, old: Drawing, limits: readonly GainLimit[], contents?: Contents) {
-  const { base, level, edit, kept } = standing(net, old, contents);
+  const { base, level, edit, kept, anywhere } = standing(net, old, contents);
   if (!base || level !== 1) return;
-  const own = ownLinks(edit, base), trials = limits.some(limit => hopeful(base, own, edit.unit, limit)) ? gains(edit, kept, base) : [], list = trials.flat();
+  const own = ownLinks(edit, base), trials = limits.some(limit => hopeful(base, own, edit.unit, limit)) ? gains(edit, kept, base, anywhere) : [], list = trials.flat();
   return { base, trials, price: (d: Drawn) => priceOf(edit, d), choices: limits.map(limit => hopeful(base, own, edit.unit, limit) ? choose(edit, base, list, limit) : undefined) };
 }
 
