@@ -42,12 +42,14 @@ stdout writes no saved layout, so set `--save-layout` to keep the chain of edits
 
 ## What can change
 
-- A new node or group takes free space near its neighbours.
+- A new node or group takes free space near its neighbours. When there is none, it takes other free room in
+  its group, or its neighbours shift: the smaller motion wins.
 - A new port takes a free place on its node. The node box can grow for it. An idle port, one without
   a link, can give its place to it.
 - A frame grows when this moves no sibling.
 - A port that gets its first link can change its side or place. The node box can grow for it. The
-  centre of the node and the ports with links stay.
+  centre of the node and the ports with links stay. Until then the port has no link, so it holds no side of a
+  box that grows in the same edit.
 - A node grows when its new name, or a longer name of one of its ports, no longer fits. A frame grows when its
   longer title has no free place. Both follow one rule: the box grows on the sides without linked ports, the
   same on both sides when it can, so that the centre stays. A linked port moves with its side, or a neighbour
@@ -89,7 +91,7 @@ The report gives the level of the result.
 
 | Level | Meaning |
 |---|---|
-| `0` | Each box, port and route stays. Only texts can differ. The same topology gives the same saved layout, byte for byte. |
+| `0` | Each box, port and route stays. Only texts and the direction of a link can differ. The same topology gives the same saved layout, byte for byte. |
 | `1` | Each node of the previous drawing stays in place. A node with a longer name can grow there. |
 | `2` | Objects near the edit moved, or only their linked ports, because no drawing at level 1 was valid or for a clear gain. |
 | `full` | No incremental drawing was valid, and `--allow-full` made an ordinary layout. |
@@ -160,7 +162,7 @@ in `source` and these fields:
 | `movedNodes` | `id`, the old centre `from`, the new centre `to` and `distance` in px. A node that grew on one side is here too. |
 | `resized` | `id`, `kind` and the sizes `from` and `to`. A moved group or bus is here too. |
 | `movedPorts` | `id`, `from` and `to` with `side`, `x` and `y`, and `cause`: `spare` for the first link of an idle port, `edited`, `grown` for an idle port on a box that grew, `yielded` for an idle port that gave its place to a linked one, or `relaxed` for a linked port at level 2. A port that only went with its node is not here. |
-| `reroutedLinks` | `id` and `cause`: `new`, `edited`, `obstructed` or `relaxed` for a link of a moved object. New links are in this list. A link in a mesh bus is here when a tap of its two nodes changed. |
+| `reroutedLinks` | `id` and `cause`: `new`, `edited`, `obstructed` or `relaxed` for a link of a moved object. New links are in this list. A link in a mesh bus is here when a tap of its two nodes changed. A link whose picture is the same is not here, also when it turned round. |
 | `unreliable` | `kind`, `id` and `reason` for each name that the layout did not reuse. |
 | `crossings` | `before` and `after`. |
 | `gain` | Only after a move for a clear gain: how many `crossings` and severe `detours` it removed. |
