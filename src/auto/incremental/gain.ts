@@ -3,6 +3,7 @@ import { severeExcess } from '../detour.js';
 import { excursionUnits, visibleExcess } from '../placement-trial.js';
 import type { Drawn } from './propose.js';
 import type { Nearby, Relax } from './relax.js';
+import { lineFault } from './units.js';
 
 /** The clear gain (I1 of the design): when a level 2 drawing replaces a valid level 1 drawing.
  *
@@ -37,6 +38,14 @@ function faults({ drawing }: Drawn, own: ReadonlySet<string>, unit: number) {
     if (excess >= severeExcess(length, unit)) { severe++; if (own.has(id)) mineSevere++; }
   }
   return { all, mine, severe, mineSevere, clear };
+}
+
+/** Whether `next` is no worse to read than `base`: no more crossings, bends, clear detours and objects out of every row and
+ * column. A node that the edit did not change counts there too, since it can have moved. */
+export function noWorse(base: Drawn, next: Drawn, unit: number): boolean {
+  const none = new Set<string>(), was = faults(base, none, unit), now = faults(next, none, unit);
+  const alone = ({ drawing: { items } }: Drawn) => items.filter(b => b.kind === 'node' && lineFault(b, items.filter(o => o !== b && o.kind !== 'mesh' && o.parent === b.parent)) === 2).length;
+  return now.all <= was.all && now.clear <= was.clear && next.metrics.bends <= base.metrics.bends && next.astray <= base.astray && alone(next) <= alone(base);
 }
 
 /** The measure of drawings against `base`. `own`: the links of the edit. */

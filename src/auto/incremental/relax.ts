@@ -3,7 +3,7 @@ import { center } from '../place.js';
 import type { Kept } from './keep.js';
 import type { Match } from './match.js';
 import { holds, violations, type Give } from './stage.js';
-import type { Drawing, Network, Rect } from '../types.js';
+import type { Drawing, Network, Point, Rect } from '../types.js';
 
 /** What may move at level 2. `released` nodes give up their place; the others give `give` (R-e of the design). `firm`: at
  * level 1, no standing box even grows. `anywhere`: at level 1 and for a clear gain after it, an object without a place beside
@@ -44,12 +44,32 @@ export function nearby(net: Network, old: Drawing, match: Match, kept: Kept): Ne
   return { touched: touched.slice(0, TOUCHED), beside: beside.slice(0, NEIGHBOURS), labels: net.links.some(l => l.label && kept.links.has(l.id)) };
 }
 
-/** Whether a drawing leaves alone all that the author did not change: each node keeps its centre, each frame and bus still
- * holds its old box, and each port or link end of them that had a link keeps its place. */
-export function leavesAlone({ bodies, pins, edit }: Match, next: Pick<Drawing, 'items' | 'pins'>): boolean {
-  const still = (a: Rect, b: Rect) => Math.abs(center(a).x - center(b).x) <= eps && Math.abs(center(a).y - center(b).y) <= eps;
-  return next.items.every(b => { const was = bodies.get(b.id); return !was || edit.touched.has(b.id) || (holds(b, was) && (b.kind !== 'node' || still(b, was))); }) &&
-    next.pins.every(p => { const was = pins.get(p.id); return !was?.active || !p.active || edit.touched.has(p.owner) || (p.side === was.side && still(p, was)); });
+/** Whether a drawing leaves alone all that the author did not change: each node keeps its centre, or moves it by `most` px at
+ * most, each frame and bus still holds its old box, and each port or link end of them that had a link keeps its place, on
+ * its node when that moved. */
+export function leavesAlone({ bodies, pins, edit }: Match, next: Pick<Drawing, 'items' | 'pins'>, most = 0): boolean {
+  const away = (a: Rect, b: Rect) => ({ x: center(b).x - center(a).x, y: center(b).y - center(a).y }), shifts = new Map<string, Point>();
+  for (const b of next.items) if (b.kind === 'node' && bodies.has(b.id)) shifts.set(b.id, away(bodies.get(b.id)!, b));
+  const near = (p: Point, q: Point) => Math.abs(p.x - q.x) <= eps && Math.abs(p.y - q.y) <= eps, still = { x: 0, y: 0 };
+  return next.items.every(b => {
+    const was = bodies.get(b.id), by = shifts.get(b.id) ?? still;
+    return !was || edit.touched.has(b.id) || ((near(by, still) || Math.hypot(by.x, by.y) <= most + eps) && holds(b, { ...was, x: was.x + by.x, y: was.y + by.y }));
+  }) && next.pins.every(p => { const was = pins.get(p.id); return !was?.active || !p.active || edit.touched.has(p.owner) || (p.side === was.side && near(away(was, p), shifts.get(p.owner) ?? still)); });
+}
+
+/** The limits of a short shift, in size units: how far a node that the author did not change moves at most, about a third of the
+ * width of a usual node, and how much shorter the longest way of a changed one gets for it at least. */
+const SHIFT = 1 / 2;
+const SAVED = 1;
+
+/** Whether a drawing moves the unchanged nodes only a very short way, and saves a changed node a long one of `first`. The
+ * caller compares the rest (`noWorse`). */
+export function shortShift(match: Match, first: Drawing, next: Drawing, unit: number): boolean {
+  const longest = ({ items }: Drawing) => Math.max(0, ...items.map(b => {
+    const was = match.bodies.get(b.id);
+    return was && b.kind === 'node' && match.edit.touched.has(b.id) ? Math.hypot(center(b).x - center(was).x, center(b).y - center(was).y) : 0;
+  }));
+  return longest(first) - longest(next) >= SAVED * unit && leavesAlone(match, next, SHIFT * unit);
 }
 
 /** The steps of a repair, the smallest change first. The searches of one step are compared; the first step with a valid

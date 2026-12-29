@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { autoLayout, linkIds, parse, placementReport, restoreAutoLayout, saveAutoLayout } from '../../src/index.js';
+import { autoLayout, linkIds, makeNetwork, parse, placementReport, restoreAutoLayout, saveAutoLayout } from '../../src/index.js';
 import type { Drawing } from '../../src/auto/types.js';
 import { editProblems } from '../../scripts/edit-checks.mjs';
 
@@ -10,7 +10,7 @@ function edit(text: string, origin: number[], from = base) {
   return structuredClone({ doc, next, ids: linkIds(doc), nextIds: linkIds(next), origin, report: search.incremental!, old: restoreAutoLayout(doc, saved), drawing: search.recommended.drawing });
 }
 const removal = () => edit(base.replace(', [b, c]', ''), [0]), addition = () => edit(base.replace('[b, c]', '[b, c], [a.p, c]'), [0, 1, -1]);
-const checks = (e: ReturnType<typeof edit>, levelOne: (more: number, firm?: boolean, order?: string) => Drawing | undefined = () => undefined) => Object.keys(editProblems({ placementReport }, e, levelOne));
+const checks = (e: ReturnType<typeof edit>, levelOne: (more: number, firm?: boolean, order?: string) => Drawing | undefined = () => undefined) => Object.keys(editProblems({ makeNetwork, placementReport }, e, levelOne));
 
 describe('the rules of the edit corpus', () => {
   it('hold for a removal and for a new link', () => {
@@ -44,6 +44,27 @@ describe('the rules of the edit corpus', () => {
     expect(problems(d => shift(d, 'g', 10))).toBe(true);
     expect(problems(d => { d.items.find(b => b.id === 'g')!.w += 10; })).toBe(false);
     expect(problems(d => { d.pins.find(p => p.owner === 'a' && p.active)!.y += 5; })).toBe(true);
+  });
+  it('permit a very short shift of an unchanged node that saves a changed one a long way', () => {
+    const text = (c: string) => `portograph: 3\ngroups: {g: {}}\nnodes: {a: {ports: [p]}, b: {}, c: {label: ${c}}, d: {group: g}, e: {}}\nlinks: [[a.p, b], [b, c], [d, b], [b, e]]`;
+    const shift = (d: Drawing, id: string, by: number) => { for (const r of [d.items.find(b => b.id === id)!, ...d.pins.filter(p => p.owner === id)]) r.x += by; return d; };
+    // No node of the sheet stands in a line that a shift can leave.
+    const sample = () => { const e = edit(text('C2'), [0, 1, 2, 3], text('C1')); e.report.level = 2; for (const d of [e.old, e.drawing]) for (const [i, id] of ['a', 'b', 'c', 'e'].entries()) d.items.find(b => b.id === id)!.y += 7 * i; return e; };
+    const problems = (change: (d: Drawing) => unknown, way = 300) => { const e = sample(), first = shift(structuredClone(e.drawing), 'c', way); change(e.drawing); return checks(e, () => first).includes('need'); };
+    const unit = (() => { const { items, pins } = makeNetwork(parse(text('C2'))), nodes = items.filter(b => b.kind !== 'group'); return Math.sqrt([...nodes, ...pins].reduce((n, r) => n + r.w * r.h, 0) / nodes.length); })();
+    expect(problems(d => shift(d, 'a', 10))).toBe(false);
+    expect(problems(d => shift(d, 'a', unit / 2 - 0.1))).toBe(false);
+    expect(problems(d => shift(d, 'a', unit / 2 + 0.1))).toBe(true);
+    // The way of c gets shorter by one size unit at least. The shift of a is so small that the motion in total is less too.
+    expect(problems(d => shift(shift(d, 'a', 0.5), 'c', 299 - unit))).toBe(false);
+    expect(problems(d => shift(shift(d, 'a', 0.1), 'c', 300.1 - unit))).toBe(true);
+    // A port that does not go with its node, and a frame that leaves its place.
+    expect(problems(d => { shift(d, 'a', 10); d.pins.find(p => p.id === 'a.p')!.y += 5; })).toBe(true);
+    expect(problems(d => shift(d, 'g', 10))).toBe(true);
+    // One more bend, detour or crossing.
+    const link = (d: Drawing, points: (from: { x: number; y: number }, to: { x: number; y: number }) => { x: number; y: number }[]) => { const w = d.links[0]!; w.points = points(w.points[0]!, w.points.at(-1)!); };
+    expect(problems(d => { shift(d, 'a', 10); link(d, (p, q) => [p, { x: (p.x + q.x) / 2 + 9, y: (p.y + q.y) / 2 + 9 }, q]); })).toBe(true);
+    expect(problems(d => { shift(d, 'a', 10); const [p, q] = [d.links[1]!.points[0]!, d.links[1]!.points[1]!], m = { x: (p.x + q.x) / 2, y: (p.y + q.y) / 2 }; link(d, () => [{ x: m.x - (q.y - p.y), y: m.y + (q.x - p.x) }, { x: m.x + (q.y - p.y), y: m.y - (q.x - p.x) }]); })).toBe(true);
   });
   it('find a link that the report misses or invents', () => {
     const e = addition(), gone = removal();
