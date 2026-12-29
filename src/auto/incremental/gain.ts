@@ -41,10 +41,11 @@ function faults({ drawing }: Drawn, own: ReadonlySet<string>, unit: number) {
 }
 
 /** Whether `next` is no worse to read than `base`: no more crossings, bends, clear detours and objects out of every row and
- * column. A node that the edit did not change counts there too, since it can have moved. */
+ * column. Each node and frame counts there, not only the new ones: an unchanged node can leave its row, and a frame that
+ * grows can lose its own. */
 export function noWorse(base: Drawn, next: Drawn, unit: number): boolean {
   const none = new Set<string>(), was = faults(base, none, unit), now = faults(next, none, unit);
-  const alone = ({ drawing: { items } }: Drawn) => items.filter(b => b.kind === 'node' && lineFault(b, items.filter(o => o !== b && o.kind !== 'mesh' && o.parent === b.parent)) === 2).length;
+  const alone = ({ drawing }: Drawn) => { const items = drawing.items.filter(b => b.kind !== 'mesh'); return items.filter(b => lineFault(b, items.filter(o => o !== b && o.parent === b.parent)) === 2).length; };
   return now.all <= was.all && now.clear <= was.clear && next.metrics.bends <= base.metrics.bends && next.astray <= base.astray && alone(next) <= alone(base);
 }
 

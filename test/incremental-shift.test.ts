@@ -4,9 +4,11 @@ import { describe, expect, it } from 'vitest';
 import { autoLayout, linkIds, parseTopology, saveAutoLayout, stringifyInput, type InputDocument } from '../src/index.js';
 import { makeNetwork } from '../src/auto/index.js';
 import { noWorse } from '../src/auto/incremental/gain.js';
+import { levelOne } from '../src/auto/incremental/index.js';
 import { matchPrevious } from '../src/auto/incremental/match.js';
 import type { Drawn } from '../src/auto/incremental/propose.js';
 import { shortShift } from '../src/auto/incremental/relax.js';
+import { orderForSearch } from '../src/auto/order.js';
 import type { Drawing } from '../src/auto/types.js';
 import { edited } from '../scripts/edit-lib.mjs';
 
@@ -79,4 +81,22 @@ it('keeps a new duo near its old place when an unchanged node moves a very short
   expect(way('w-5')).toBeLessThan(10);
   expect(way('w-18')).toBeLessThan(250);
   expect(report!.crossings.after).toBeLessThan(17);
+});
+
+it('moves no unchanged node when a frame leaves its row for it', () => {
+  // The shift of top breaks the rows of g with wall and of h with top: five objects out of line in place of three.
+  const text = (a: string) => `groups: {g: {label: ""}, h: {label: ""}}\nnodes: {a: {${a}}, m: {group: g}, f: {group: g}, top: {}, wall: {}, x: {group: h}}\nlinks: []\nplacement: [{above: [a, m]}]`;
+  const before = doc(text('')), old = structuredClone(autoLayout(before).recommended.drawing), next = doc(text('group: g'));
+  const at: Record<string, [number, number, number?, number?]> = { g: [86, 0, 172, 128], h: [300, -94, 112, 96], a: [-125, -68], m: [40, 0], f: [110, -28], top: [80, -94], wall: [-38, 0], x: [300, -94] };
+  for (const b of old.items) {
+    const [x, y, w = b.w, h = b.h] = at[b.id]!, was = { x: b.x + b.w / 2, y: b.y + b.h / 2 };
+    b.titleBox.x += x - was.x; b.titleBox.y += y - was.y;
+    Object.assign(b, { x: x - w / 2, y: y - h / 2, w, h });
+    if (b.kind === 'group') b.titleBox.y = b.y + 6;
+  }
+  old.canvas = { x: -400, y: -200, w: 1000, h: 650 };
+  const contents = { now: new Map<string, string>(), was: new Map<string, string>() }, first = levelOne(orderForSearch(makeNetwork(next)), old, contents)!;
+  const { recommended: { drawing }, incremental: report } = autoLayout(next, { previous: saveAutoLayout(before, old), incremental: true });
+  expect(report).toMatchObject({ level: 1, movedNodes: [{ id: 'a' }] });
+  expect(drawing).toEqual(first);
 });

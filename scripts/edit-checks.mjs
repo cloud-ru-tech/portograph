@@ -7,7 +7,8 @@
  *               with a longer search either.
  *   need        A result at level 2 without a gain has no valid drawing at level 1, not with a longer search in other orders either. Or it has less motion
  *               than that one and leaves alone all that the edit did not change (`leavesAlone`), or moves it a very short way only, which
- *               saves a changed node a long one and makes nothing worse to read (`shortShift`).
+ *               saves a changed node a long one and makes nothing worse to read (`shortShift`). Both only when level 1 has no drawing with each
+ *               object of the edit beside the others.
  *   links       The added and removed links of the report are the ones of the edit.
  *   preference  Each preferred relation that the drawing at level 1 keeps holds in a result at level 2, with a gain or without one.
  *   report      Each added, removed or changed object, port and route is in the report with its places, and nothing in the report is
@@ -159,20 +160,36 @@ function leavesAlone(edit, most = 0) {
   return boxes && pairs.every(([was, p]) => !was.active || !p.active || changed(p.owner) || seated(was, p));
 }
 
-/** What makes a drawing hard to read: its crossings, its bends, the links with a detour of more than one size unit, and the nodes out of every row and
- * column of their box. */
-function faultsOf({ items, links }, unit) {
+/** The route from the edge of what is painted for the port at its first point: the text of a port with a compact label, else its box. A dot, and an
+ * outer end, hide nothing. */
+function paintedFrom(points, pin, outer) {
+  if (pin.kind !== 'named' || outer) return [...points];
+  const { label } = pin, text = label && !pin.fan && (pin.labelStyle === undefined ? label.font === 9 && label.weight === 400 : pin.labelStyle === 'compact');
+  const size = !text ? [pin.w, pin.h] : pin.textRotation === -90 ? [label.h, label.w] : [label.w, label.h], c = centre(pin), half = [Math.min(size[0], pin.w) / 2, Math.min(size[1], pin.h) / 2];
+  const inside = (p) => Math.abs(p.x - c.x) < half[0] && Math.abs(p.y - c.y) < half[1], out = points.findIndex((p, i) => i > 0 && !inside(p));
+  if (out < 0) return [...points];
+  const a = points[out - 1], b = points[out], dx = b.x - a.x, dy = b.y - a.y;
+  const part = Math.min(dx ? (half[0] - Math.sign(dx) * (a.x - c.x)) / Math.abs(dx) : 1, dy ? (half[1] - Math.sign(dy) * (a.y - c.y)) / Math.abs(dy) : 1), t = Math.max(0, Math.min(1, part));
+  return [{ x: a.x + t * dx, y: a.y + t * dy }, ...points.slice(out)];
+}
+
+/** What makes a drawing hard to read: its crossings, its bends, the links with a detour of more than one size unit, and the nodes and frames out of
+ * every row and column of their box. */
+function faultsOf({ items, links, pins }, unit) {
   const turn = (a, b, c) => (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x), long = (a, b) => Math.hypot(b.x - a.x, b.y - a.y), legs = (w) => w.points.slice(1).map((b, i) => [w.points[i], b]);
   const cross = ([a, b], [c, d]) => turn(a, b, c) * turn(a, b, d) < 0 && turn(c, d, a) * turn(c, d, b) < 0;
+  const ends = byId(pins), objects = items.filter((b) => !b.mesh);
   let crossings = 0, bends = 0, detours = 0, alone = 0;
   for (const [i, w] of links.entries()) {
     const own = legs(w), p = w.points;
     for (const o of links.slice(0, i)) for (const leg of legs(o)) crossings += own.filter((l) => cross(l, leg)).length;
     for (let k = 2; k < p.length; k++) if (Math.abs(turn(p[k - 2], p[k - 1], p[k])) > STILL && !near(p[k - 1], p[k])) bends++;
-    if (own.reduce((n, [a, b]) => n + long(a, b), 0) - long(p[0], p.at(-1)) > unit) detours++;
+    // A reader sees the link between the two names only.
+    const seen = paintedFrom(paintedFrom(p, ends.get(w.from), ['from', 'both'].includes(w.outerEnds)).reverse(), ends.get(w.to), ['to', 'both'].includes(w.outerEnds));
+    if (seen.slice(1).reduce((n, b, k) => n + long(seen[k], b), 0) - long(seen[0], seen.at(-1)) > unit) detours++;
   }
-  for (const b of items) {
-    const others = b.kind === 'node' ? items.filter((o) => o !== b && !o.mesh && o.parent === b.parent).map(centre) : [], c = centre(b);
+  for (const b of objects) {
+    const others = objects.filter((o) => o !== b && o.parent === b.parent).map(centre), c = centre(b);
     if (others.length > 0 && !others.some((o) => Math.abs(o.x - c.x) < LEVEL || Math.abs(o.y - c.y) < LEVEL)) alone++;
   }
   return { crossings, bends, detours, alone };
@@ -259,8 +276,9 @@ function reportProblems(edit) {
 }
 
 /**
- * The broken rules of one incremental result, `{ check: [problem, ...] }`. `levelOne(more, firm, order)` gives the drawing of level 1 from a search with
+ * The broken rules of one incremental result, `{ check: [problem, ...] }`. `levelOne(more, firm, order, beside)` gives the drawing of level 1 from a search with
  * `more` times the work, or undefined. With `firm` no standing box grows in it. `order`: the order in which the nodes that grow take their size.
+ * With `beside` each object of the edit is beside the others in it, and not only in other free room.
  */
 export function editProblems(api, edit, levelOne) {
   const { doc, next, origin, report, old, drawing } = edit, found = {};
@@ -275,8 +293,9 @@ export function editProblems(api, edit, levelOne) {
       ...drawing.pins.filter((p) => p.kind === 'named' && had.get(name(p)) === has.get(name(p)) && !still(p, pins.get(p.id))).map((p) => `port ${p.id} moved`)];
     if (report.gain || (moved.length > 0 && levelOne(LONGER, true))) add('removal', moved);
   }
-  const first = report.level === 2 && !report.gain ? ORDERS.reduce((found, order) => found ?? levelOne(LONGER, false, order), undefined) : undefined;
-  if (first && !(motionOf(old, drawing) < motionOf(old, first) && (leavesAlone(edit) || shortShift(api, edit, first)))) add('need', ['a longer search finds a valid drawing at level 1']);
+  const longer = (beside) => ORDERS.reduce((found, order) => found ?? levelOne(LONGER, false, order, beside), undefined), first = report.level === 2 && !report.gain ? longer(false) : undefined;
+  // Only a drawing in the free room gives way to one of level 2.
+  if (first && !(motionOf(old, drawing) < motionOf(old, first) && (leavesAlone(edit) || shortShift(api, edit, first)) && !longer(true))) add('need', ['a longer search finds a valid drawing at level 1']);
   add('links', linkProblems(edit));
   if (report.level === 2 && next.placement?.some((relation) => relation.strength === 'preferred')) {
     const held = (d) => new Map(api.placementReport(next, d).map((r) => [JSON.stringify([r.operator, r.ids]), r.held])), after = held(drawing), base = levelOne(1);

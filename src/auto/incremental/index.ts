@@ -139,14 +139,14 @@ const several = ({ net, match }: Edit, { grow }: Kept) => grow > 1 || !!net.rela
 
 const FIRM: Relax = { released: new Set(), firm: true };
 /** The search of level 1. After a removal each box that stands keeps its size too, while a valid drawing exists so. When an
- * object of the edit has no place beside the others, it looks at all free room of its frame. */
-function atPlace(edit: Edit, proposals: number, scans: number, order?: Order): Found {
+ * object of the edit has no place beside the others, it looks at all free room of its frame, but not with `beside`. */
+function atPlace(edit: Edit, proposals: number, scans: number, order?: Order, beside = false): Found {
   const firm = edit.match.edit.removal ? search(edit, FIRM, calmer(edit), proposals, scans, 2 * scans) : undefined;
   if (firm?.best) return firm;
   const spent = edit.work.scans;
   let first: Found | undefined, crowded = false;
   for (const anywhere of [false, true]) {
-    if (anywhere && !crowded) break;
+    if (anywhere && (beside || !crowded)) break;
     // One object can take the room or the height that a later one needs, so they take their size and place once more in the
     // reverse order.
     for (const turn of order ? [order] : ['rows', 'rows back'] as const) {
@@ -224,10 +224,11 @@ export function compareLimits(net: Network, old: Drawing, limits: readonly GainL
 }
 
 /** The drawing of level 1 alone, from a search with `more` times the work: the edit corpus uses it to check that no node
- * moved without need. `firm`: only a drawing where no standing box grows. `order`: only with the nodes that grow in this order. */
-export function levelOne(net: Network, old: Drawing, contents: Contents, more = 1, firm = false, order?: Order): Drawing | undefined {
+ * moved without need. `firm`: only a drawing where no standing box grows. `order`: only with the nodes that grow in this order.
+ * `beside`: only with each object of the edit beside the others, and not in the free room of its frame. */
+export function levelOne(net: Network, old: Drawing, contents: Contents, more = 1, firm = false, order?: Order, beside = false): Drawing | undefined {
   const edit = editOf(net, old, contents);
-  return (firm ? search(edit, FIRM, calmer(edit), more * PROPOSALS, more * SCANS) : atPlace(edit, more * PROPOSALS, more * SCANS, order)).best?.drawing;
+  return (firm ? search(edit, FIRM, calmer(edit), more * PROPOSALS, more * SCANS) : atPlace(edit, more * PROPOSALS, more * SCANS, order, beside)).best?.drawing;
 }
 
 const IDLE = { proposals: 0, refused: 0, wires: 0, scans: 0, exhausted: 0 };
