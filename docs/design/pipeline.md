@@ -1239,7 +1239,9 @@ relation joins, the one that must go farthest grows first, and the others of its
 has no drawing then, it looks once more in the reverse order. A relation counts with the objects and port seats that have a place (`violation`). A place must meet the required relations before the list of places is cut (`spotsFor`). When an object of the edit has no place
 beside the others that meets every condition, one more search of level 1 looks at all
 free room of its frame (`anywhere`). The result is that drawing, or one of level 2 that moves less and leaves alone all that the author
-did not change (`leavesAlone`), and keeps the preferred relations of the first one. When level 1 has no
+did not change (`leavesAlone`), and keeps the preferred relations of the first one. When no such drawing exists, a level 2 drawing
+comes first too that moves unchanged nodes a very short way, saves a changed node a long one (`shortShift`) and is no worse to
+read (`noWorse`). When level 1 has no
 valid drawing, level 2 relaxes the neighbourhood of the edit in three steps (`repairs`): boxes grow with their linked
 ports; the ends of a link part for its label (`gap.ts`); one node takes another place, or the nodes beside shift, or the
 frames beside shift as blocks. Among the drawings of a step the one with the least motion wins (`effort`). A wire between two ends that shifted together goes with them. A level 2

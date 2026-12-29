@@ -6,7 +6,9 @@
  *   removal     After a pure removal every node, frame and port that stays keeps its place and size, unless no such drawing is valid, not
  *               with a longer search either.
  *   need        A result at level 2 without a gain has no valid drawing at level 1, not with a longer search in other orders either. Or it has less motion
- *               than that one and leaves alone all that the edit did not change (`leavesAlone`).
+ *               than that one and leaves alone all that the edit did not change (`leavesAlone`), or moves it a very short way only, which
+ *               saves a changed node a long one and makes nothing worse to read (`shortShift`). That only when level 1 has no drawing with each
+ *               object of the edit beside the others.
  *   links       The added and removed links of the report are the ones of the edit.
  *   preference  Each preferred relation that the drawing at level 1 keeps holds in a result at level 2, with a gain or without one.
  *   report      Each added, removed or changed object, port and route is in the report with its places, and nothing in the report is
@@ -24,6 +26,11 @@ const ORDERS = [undefined, 'plain', 'plain back'];
 const NODE_WAY = 40;
 /** Two places nearer than this, in px, are one: the roundoff of a centre. */
 const STILL = 1e-5;
+/** The ruling of a short shift, in size units: the most that an unchanged node moves, and the least that the longest way of a changed one gets shorter. */
+const SHIFT = 1 / 2;
+const SAVED = 1;
+/** Two centres nearer than this, in px, stand in one row or column. */
+const LEVEL = 1;
 
 const near = (a, b) => Math.abs(a.x - b.x) <= STILL && Math.abs(a.y - b.y) <= STILL;
 const centre = (r) => ({ x: r.x + r.w / 2, y: r.y + r.h / 2 });
@@ -125,16 +132,21 @@ function boxesOf(doc) {
     ...Object.entries(doc.groups).map(([id, group]) => [id, { text: textOf({ ...group, parent: undefined }), parent: group.parent || undefined }])]);
 }
 
-/** Whether a result leaves alone all that the edit did not change: a node, group or duo with the same text in the same box round it. Each such
- * node keeps its centre, each frame and bus holds its old box, and each linked port or link end of them keeps its place. A new link changes
- * none of its two nodes. */
-function leavesAlone(edit) {
-  const { doc, next, ids, nextIds, old, drawing } = edit, before = boxesOf(doc), after = boxesOf(next), sources = oldLinks(edit), buses = busesOf(edit, sources), oldItems = byId(old.items);
+/** Whether the edit changed a node, group or duo: another text, or another box round it. A new link changes none of its two nodes. */
+function changedBy({ doc, next }) {
+  const before = boxesOf(doc), after = boxesOf(next);
   const lifted = (id) => { let up = before.get(id).parent; while (up !== undefined && !after.has(up)) up = before.get(up).parent; return up; };
   const elsewhere = (id) => id !== undefined && ((before.has(id) && lifted(id) !== after.get(id).parent) || elsewhere(after.get(id).parent));
-  const changed = (id) => after.has(id) && (before.get(id)?.text !== after.get(id).text || elsewhere(id));
-  const holds = (a, b) => a.x <= b.x + STILL && a.y <= b.y + STILL && a.x + a.w >= b.x + b.w - STILL && a.y + a.h >= b.y + b.h - STILL;
-  const boxes = drawing.items.every((b) => { const was = b.mesh ? buses.get(b.id) : oldItems.get(b.id); return was?.kind !== b.kind || changed(b.id) || (holds(b, was) && (b.kind !== 'node' || near(centre(b), centre(was)))); });
+  return (id) => after.has(id) && (before.get(id)?.text !== after.get(id).text || elsewhere(id));
+}
+
+/** Whether a result leaves alone all that the edit did not change (`changedBy`). Each such node keeps its centre, or moves it by `most` px at most.
+ * Each frame and bus holds its old box, and each linked port or link end of them keeps its place, on its node when that moved. */
+function leavesAlone(edit, most = 0) {
+  const { nextIds, ids, old, drawing } = edit, changed = changedBy(edit), sources = oldLinks(edit), buses = busesOf(edit, sources), oldItems = byId(old.items), items = byId(drawing.items);
+  const holds = (a, b, by = { x: 0, y: 0 }) => a.x <= b.x + by.x + STILL && a.y <= b.y + by.y + STILL && a.x + a.w >= b.x + by.x + b.w - STILL && a.y + a.h >= b.y + by.y + b.h - STILL;
+  const way = (id) => { const a = oldItems.get(id), b = items.get(id); return b?.kind === 'node' && a?.kind === 'node' ? { x: centre(b).x - centre(a).x, y: centre(b).y - centre(a).y } : { x: 0, y: 0 }; };
+  const boxes = drawing.items.every((b) => { const was = b.mesh ? buses.get(b.id) : oldItems.get(b.id); return was?.kind !== b.kind || changed(b.id) || (holds(b, was, way(b.id)) && Math.hypot(way(b.id).x, way(b.id).y) <= most + STILL); });
   // A named port by its name, and an unnamed end by its link.
   const pins = byId(drawing.pins), oldPins = byId(old.pins), wires = byId(drawing.links), oldWires = byId(old.links), pairs = drawing.pins.filter((p) => p.kind === 'named' && oldPins.has(p.id)).map((p) => [oldPins.get(p.id), p]);
   for (const [i, { from, sure }] of sources.entries()) {
@@ -144,7 +156,54 @@ function leavesAlone(edit) {
     if (turned) then.reverse();
     pairs.push(...now.flatMap((p, k) => (p.kind !== 'named' && then[k].kind !== 'named' && p.owner === then[k].owner ? [[then[k], p]] : [])));
   }
-  return boxes && pairs.every(([was, p]) => !was.active || !p.active || changed(p.owner) || (was.side === p.side && near(centre(was), centre(p))));
+  const seated = (was, p) => { const by = way(p.owner), c = centre(was); return was.side === p.side && near({ x: c.x + by.x, y: c.y + by.y }, centre(p)); };
+  return boxes && pairs.every(([was, p]) => !was.active || !p.active || changed(p.owner) || seated(was, p));
+}
+
+/** The route from the edge of what is painted for the port at its first point: the text of a port with a compact label, else its box. A dot, and an
+ * outer end, hide nothing. */
+function paintedFrom(points, pin, outer) {
+  if (pin.kind !== 'named' || outer) return [...points];
+  const { label } = pin, text = label && !pin.fan && (pin.labelStyle === undefined ? label.font === 9 && label.weight === 400 : pin.labelStyle === 'compact');
+  const size = !text ? [pin.w, pin.h] : pin.textRotation === -90 ? [label.h, label.w] : [label.w, label.h], c = centre(pin), half = [Math.min(size[0], pin.w) / 2, Math.min(size[1], pin.h) / 2];
+  const inside = (p) => Math.abs(p.x - c.x) < half[0] && Math.abs(p.y - c.y) < half[1], out = points.findIndex((p, i) => i > 0 && !inside(p));
+  if (out < 0) return [...points];
+  const a = points[out - 1], b = points[out], dx = b.x - a.x, dy = b.y - a.y;
+  const part = Math.min(dx ? (half[0] - Math.sign(dx) * (a.x - c.x)) / Math.abs(dx) : 1, dy ? (half[1] - Math.sign(dy) * (a.y - c.y)) / Math.abs(dy) : 1), t = Math.max(0, Math.min(1, part));
+  return [{ x: a.x + t * dx, y: a.y + t * dy }, ...points.slice(out)];
+}
+
+/** What makes a drawing hard to read: its crossings, its bends, the links with a detour of more than one size unit, and the nodes and frames out of
+ * every row and column of their box. */
+function faultsOf({ items, links, pins }, unit) {
+  const turn = (a, b, c) => (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x), long = (a, b) => Math.hypot(b.x - a.x, b.y - a.y), legs = (w) => w.points.slice(1).map((b, i) => [w.points[i], b]);
+  const cross = ([a, b], [c, d]) => turn(a, b, c) * turn(a, b, d) < 0 && turn(c, d, a) * turn(c, d, b) < 0;
+  const ends = byId(pins), objects = items.filter((b) => !b.mesh);
+  let crossings = 0, bends = 0, detours = 0, alone = 0;
+  for (const [i, w] of links.entries()) {
+    const own = legs(w), p = w.points;
+    for (const o of links.slice(0, i)) for (const leg of legs(o)) crossings += own.filter((l) => cross(l, leg)).length;
+    for (let k = 2; k < p.length; k++) if (Math.abs(turn(p[k - 2], p[k - 1], p[k])) > STILL && !near(p[k - 1], p[k])) bends++;
+    // A reader sees the link between the two names only.
+    const seen = paintedFrom(paintedFrom(p, ends.get(w.from), ['from', 'both'].includes(w.outerEnds)).reverse(), ends.get(w.to), ['to', 'both'].includes(w.outerEnds));
+    if (seen.slice(1).reduce((n, b, k) => n + long(seen[k], b), 0) - long(seen[0], seen.at(-1)) > unit) detours++;
+  }
+  for (const b of objects) {
+    const others = objects.filter((o) => o !== b && o.parent === b.parent).map(centre), c = centre(b);
+    if (others.length > 0 && !others.some((o) => Math.abs(o.x - c.x) < LEVEL || Math.abs(o.y - c.y) < LEVEL)) alone++;
+  }
+  return { crossings, bends, detours, alone };
+}
+
+/** Whether a result moves the unchanged nodes a very short way only, so that the longest way of a changed node gets much shorter than in `first`,
+ * and is no worse to read than that. */
+function shortShift(api, edit, first) {
+  const { items, pins } = api.makeNetwork(edit.next), nodes = items.filter((b) => b.kind !== 'group'), ink = (list) => list.reduce((n, r) => n + r.w * r.h, 0);
+  const unit = Math.max(1, Math.sqrt((ink(nodes) + ink(pins)) / Math.max(1, nodes.length))), changed = changedBy(edit), before = byId(edit.old.items);
+  const longest = (d) => Math.max(0, ...d.items.filter((b) => b.kind === 'node' && before.get(b.id)?.kind === 'node' && changed(b.id)).map((b) => { const p = centre(before.get(b.id)), q = centre(b); return Math.hypot(q.x - p.x, q.y - p.y); }));
+  if (longest(first) - longest(edit.drawing) < SAVED * unit || !leavesAlone(edit, SHIFT * unit)) return false;
+  const was = faultsOf(first, unit), now = faultsOf(edit.drawing, unit);
+  return Object.keys(was).every((key) => now[key] <= was[key]);
 }
 
 /** The motion that a reader sees: the way of each old node with another centre, and a price for the node. */
@@ -217,8 +276,9 @@ function reportProblems(edit) {
 }
 
 /**
- * The broken rules of one incremental result, `{ check: [problem, ...] }`. `levelOne(more, firm, order)` gives the drawing of level 1 from a search with
+ * The broken rules of one incremental result, `{ check: [problem, ...] }`. `levelOne(more, firm, order, beside)` gives the drawing of level 1 from a search with
  * `more` times the work, or undefined. With `firm` no standing box grows in it. `order`: the order in which the nodes that grow take their size.
+ * With `beside` each object of the edit is beside the others in it, and not only in other free room.
  */
 export function editProblems(api, edit, levelOne) {
   const { doc, next, origin, report, old, drawing } = edit, found = {};
@@ -233,8 +293,9 @@ export function editProblems(api, edit, levelOne) {
       ...drawing.pins.filter((p) => p.kind === 'named' && had.get(name(p)) === has.get(name(p)) && !still(p, pins.get(p.id))).map((p) => `port ${p.id} moved`)];
     if (report.gain || (moved.length > 0 && levelOne(LONGER, true))) add('removal', moved);
   }
-  const first = report.level === 2 && !report.gain ? ORDERS.reduce((found, order) => found ?? levelOne(LONGER, false, order), undefined) : undefined;
-  if (first && !(motionOf(old, drawing) < motionOf(old, first) && leavesAlone(edit))) add('need', ['a longer search finds a valid drawing at level 1']);
+  const longer = (beside) => ORDERS.reduce((found, order) => found ?? levelOne(LONGER, false, order, beside), undefined), first = report.level === 2 && !report.gain ? longer(false) : undefined;
+  // Only a drawing in the free room gives way to a short shift.
+  if (first && !(motionOf(old, drawing) < motionOf(old, first) && (leavesAlone(edit) || (shortShift(api, edit, first) && !longer(true))))) add('need', ['a longer search finds a valid drawing at level 1']);
   add('links', linkProblems(edit));
   if (report.level === 2 && next.placement?.some((relation) => relation.strength === 'preferred')) {
     const held = (d) => new Map(api.placementReport(next, d).map((r) => [JSON.stringify([r.operator, r.ids]), r.held])), after = held(drawing), base = levelOne(1);

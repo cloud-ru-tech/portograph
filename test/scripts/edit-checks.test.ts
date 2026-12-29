@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { autoLayout, linkIds, parse, placementReport, restoreAutoLayout, saveAutoLayout } from '../../src/index.js';
+import { autoLayout, linkIds, makeNetwork, parse, placementReport, restoreAutoLayout, saveAutoLayout } from '../../src/index.js';
 import type { Drawing } from '../../src/auto/types.js';
 import { editProblems } from '../../scripts/edit-checks.mjs';
 
@@ -10,7 +10,7 @@ function edit(text: string, origin: number[], from = base) {
   return structuredClone({ doc, next, ids: linkIds(doc), nextIds: linkIds(next), origin, report: search.incremental!, old: restoreAutoLayout(doc, saved), drawing: search.recommended.drawing });
 }
 const removal = () => edit(base.replace(', [b, c]', ''), [0]), addition = () => edit(base.replace('[b, c]', '[b, c], [a.p, c]'), [0, 1, -1]);
-const checks = (e: ReturnType<typeof edit>, levelOne: (more: number, firm?: boolean, order?: string) => Drawing | undefined = () => undefined) => Object.keys(editProblems({ placementReport }, e, levelOne));
+const checks = (e: ReturnType<typeof edit>, levelOne: (more: number, firm?: boolean, order?: string, beside?: boolean) => Drawing | undefined = () => undefined) => Object.keys(editProblems({ makeNetwork, placementReport }, e, levelOne));
 
 describe('the rules of the edit corpus', () => {
   it('hold for a removal and for a new link', () => {
@@ -44,6 +44,66 @@ describe('the rules of the edit corpus', () => {
     expect(problems(d => shift(d, 'g', 10))).toBe(true);
     expect(problems(d => { d.items.find(b => b.id === 'g')!.w += 10; })).toBe(false);
     expect(problems(d => { d.pins.find(p => p.owner === 'a' && p.active)!.y += 5; })).toBe(true);
+  });
+  it('permit a very short shift of an unchanged node that saves a changed one a long way', () => {
+    const text = (c: string) => `portograph: 3\ngroups: {g: {}}\nnodes: {a: {ports: [p]}, b: {}, c: {label: ${c}}, d: {group: g}, e: {}}\nlinks: [[a.p, b], [b, c], [d, b], [b, e]]`;
+    const shift = (d: Drawing, id: string, by: number) => { for (const r of [d.items.find(b => b.id === id)!, ...d.pins.filter(p => p.owner === id)]) r.x += by; return d; };
+    // No node of the sheet stands in a line that a shift can leave.
+    const sample = () => { const e = edit(text('C2'), [0, 1, 2, 3], text('C1')); e.report.level = 2; for (const d of [e.old, e.drawing]) for (const [i, id] of ['a', 'b', 'c', 'e'].entries()) d.items.find(b => b.id === id)!.y += 7 * i; return e; };
+    const problems = (change: (d: Drawing) => unknown, way = 300, near = false) => { const e = sample(), first = shift(structuredClone(e.drawing), 'c', way); change(e.drawing); return checks(e, (_more, _firm, _order, beside) => beside && !near ? undefined : first).includes('need'); };
+    const unit = (() => { const { items, pins } = makeNetwork(parse(text('C2'))), nodes = items.filter(b => b.kind !== 'group'); return Math.sqrt([...nodes, ...pins].reduce((n, r) => n + r.w * r.h, 0) / nodes.length); })();
+    expect(problems(d => shift(d, 'a', 10))).toBe(false);
+    // Only a drawing in the free room gives way to it.
+    expect(problems(d => shift(d, 'a', 10), 300, true)).toBe(true);
+    expect(problems(d => shift(d, 'a', unit / 2 - 0.1))).toBe(false);
+    expect(problems(d => shift(d, 'a', unit / 2 + 0.1))).toBe(true);
+    // The way of c gets shorter by one size unit at least. The shift of a is so small that the motion in total is less too.
+    expect(problems(d => shift(shift(d, 'a', 0.5), 'c', 299 - unit))).toBe(false);
+    expect(problems(d => shift(shift(d, 'a', 0.1), 'c', 300.1 - unit))).toBe(true);
+    // A port that does not go with its node, and a frame that leaves its place.
+    expect(problems(d => { shift(d, 'a', 10); d.pins.find(p => p.id === 'a.p')!.y += 5; })).toBe(true);
+    expect(problems(d => shift(d, 'g', 10))).toBe(true);
+    // One more bend, detour or crossing.
+    const link = (d: Drawing, points: (from: { x: number; y: number }, to: { x: number; y: number }) => { x: number; y: number }[]) => { const w = d.links[0]!; w.points = points(w.points[0]!, w.points.at(-1)!); };
+    expect(problems(d => { shift(d, 'a', 10); link(d, (p, q) => [p, { x: (p.x + q.x) / 2 + 9, y: (p.y + q.y) / 2 + 9 }, q]); })).toBe(true);
+    expect(problems(d => { shift(d, 'a', 10); const [p, q] = [d.links[1]!.points[0]!, d.links[1]!.points[1]!], m = { x: (p.x + q.x) / 2, y: (p.y + q.y) / 2 }; link(d, () => [{ x: m.x - (q.y - p.y), y: m.y + (q.x - p.x) }, { x: m.x + (q.y - p.y), y: m.y - (q.x - p.x) }]); })).toBe(true);
+  });
+  it('refuse a short shift that takes a frame out of its row', () => {
+    const text = (a: string) => `portograph: 3\ngroups: {g: {label: ""}, h: {label: ""}}\nnodes: {a: {${a}}, m: {group: g}, f: {group: g}, top: {}, wall: {}, x: {group: h}}\nlinks: []\nplacement: [{above: [a, m]}]`;
+    type Place = [number, number, number?, number?];
+    const place = (d: Drawing, at: Record<string, Place>) => { for (const b of d.items) { const [x, y, w = b.w, h = b.h] = at[b.id]!; Object.assign(b, { x: x - w / 2, y: y - h / 2, w, h }); } return d; };
+    /** With `rows`, g stands in one row with wall and h in one with top, and the shift breaks both. */
+    const need = (rows: boolean) => {
+      const e = edit(text('group: g'), [], text('')), still: Record<string, Place> = { h: [300, rows ? -94 : -60, 112, 96], m: [40, 0], f: [110, -28], wall: [-38, rows ? 0 : 20], x: [300, -94] };
+      place(e.old, { ...still, g: [86, 0, 172, 128], a: [-125, -68], top: [80, -94] });
+      const first = place(structuredClone(e.drawing), { ...still, g: [109, 0, 218, 128], a: [178, -38], top: [80, -94] });
+      place(e.drawing, { ...still, g: [86, -9, 172, 146], a: [40, -48], top: [80, -112] });
+      e.report.level = 2;
+      return checks(e, (_more, _firm, _order, beside) => beside ? undefined : first).includes('need');
+    };
+    expect(need(false)).toBe(false);
+    expect(need(true)).toBe(true);
+  });
+  it('count a detour between the names of the two ports, as a reader sees it', () => {
+    const text = (c: string) => `portograph: 3\ngroups: {g: {}}\nnodes: {a: {}, b: {ports: [p]}, c: {ports: [r]}, d: {group: g}, e: {${c}}}\nlinks: [[b.p, c.r]]`, e = edit(text('group: g'), [0], text(''));
+    e.report.level = 2;
+    const { items, pins } = makeNetwork(e.next), nodes = items.filter(b => b.kind !== 'group'), unit = Math.sqrt([...nodes, ...pins].reduce((n, r) => n + r.w * r.h, 0) / nodes.length);
+    // Two ports of 30 by 10 px, 200 px apart. The first 15 px of the route are in the box, so the raw excess is larger than the visible one.
+    const at = (d: Drawing, high: number) => {
+      const w = d.links[0]!, sides = [[w.from, 0], [w.to, 200]] as const;
+      for (const [id, x] of sides) Object.assign(d.pins.find(p => p.id === id)!, { x: x - 15, y: -5, w: 30, h: 10, label: undefined });
+      delete w.outerEnds;
+      w.points = [{ x: 0, y: 0 }, { x: 5, y: high }, { x: 195, y: high }, { x: 200, y: 0 }];
+      return d;
+    };
+    const excess = (high: number) => 2 * Math.hypot(5, high) - 10, low = (unit + 10) / 2 + 1;
+    expect(excess(low)).toBeGreaterThan(unit);
+    const first = at(structuredClone(e.drawing), low), problems = (high: number) => { at(e.drawing, high); at(e.old, high); return checks(e, (_more, _firm, _order, beside) => beside ? undefined : first).includes('need'); };
+    first.items.find(b => b.id === 'e')!.x += 400;
+    const moved = e.drawing.items.find(b => b.id === 'a')!, was = e.old.items.find(b => b.id === 'a')!;
+    moved.x = was.x + 3;
+    expect(problems(low)).toBe(false);
+    expect(problems(low + 30)).toBe(true);
   });
   it('find a link that the report misses or invents', () => {
     const e = addition(), gone = removal();

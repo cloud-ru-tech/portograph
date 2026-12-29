@@ -15,6 +15,12 @@ workflow uses the section as the text of the GitHub release, and it stops a bump
 
 ## [Unreleased]
 
+## [0.8.3] - 2026-12-29
+
+### Changed
+
+- With `--incremental`, an unchanged node can move a very short way when this keeps a changed node near its old place. Before, the changed node went to free room far away.
+
 ## [0.8.2] - 2026-12-29
 
 ### Added
@@ -276,7 +282,8 @@ First release.
 - The draw.io export (`--format drawio`) with the binding contract, schema version 1: `pg-*` attributes, stable ids, and the author's `meta:` as attributes. Themes (light, dark, print) and the draw.io Cisco glyphs are options.
 - Diagnostics with the file, line and column of the YAML, as text or as JSON lines.
 
-[Unreleased]: https://github.com/cloud-ru-tech/portograph/compare/v0.8.2...HEAD
+[Unreleased]: https://github.com/cloud-ru-tech/portograph/compare/v0.8.3...HEAD
+[0.8.3]: https://github.com/cloud-ru-tech/portograph/compare/v0.8.2...v0.8.3
 [0.8.2]: https://github.com/cloud-ru-tech/portograph/compare/v0.8.1...v0.8.2
 [0.8.1]: https://github.com/cloud-ru-tech/portograph/compare/v0.8.0...v0.8.1
 [0.8.0]: https://github.com/cloud-ru-tech/portograph/compare/v0.7.3...v0.8.0

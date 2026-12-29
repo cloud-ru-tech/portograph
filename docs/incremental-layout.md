@@ -49,6 +49,12 @@ stdout writes no saved layout, so set `--save-layout` to keep the chain of edits
   of level 2 comes first if it has less motion and leaves alone all that the edit does not change: no such node,
   frame, bus or port with a link moves, and it keeps
   the preferred relations of the first drawing. A frame can still grow round its old place.
+- An unchanged node can move a very short way when this saves a changed node a long one. This applies only when the
+  changed nodes would else go to the free room of the group, and level 2 has no drawing with less motion that leaves alone
+  all unchanged objects and keeps the preferred relations. The unchanged
+  node moves by half a size unit at most (about a third of the width of a usual node), with its linked ports. The longest way
+  of a changed node gets shorter by at least one size unit, and the motion in total is less. The drawing has no more crossings,
+  bends, clear detours or objects out of line (nodes and group frames), and it keeps the same preferred relations. No unchanged frame or bus moves.
 - A new port takes a free place on its node. The node box can grow for it. An idle port, one without
   a link, can give its place to it.
 - A frame grows when this moves no sibling.
@@ -99,7 +105,7 @@ The report gives the level of the result.
 |---|---|
 | `0` | Each box, port and route stays. Only texts and the direction of a link can differ. The same topology gives the same saved layout, byte for byte. |
 | `1` | Each node that the edit does not change stays in place. A node with a longer name can grow there, and a node in another or a new group can move. |
-| `2` | Objects near the edit moved, or only their linked ports, because no drawing at level 1 was valid or for a clear gain. Or only objects of the edit moved, and less than at level 1. |
+| `2` | Objects near the edit moved, or only their linked ports, because no drawing at level 1 was valid or for a clear gain. Or level 1 had a drawing only in the free room of a group. Then only objects of the edit moved, and less than at level 1, or an unchanged node also moved a very short way, which saved a changed node a long one. |
 | `full` | No incremental drawing was valid, and `--allow-full` made an ordinary layout. |
 
 Each result is a complete drawing that passed the same checks as an ordinary layout, the required
