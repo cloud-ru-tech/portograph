@@ -15,6 +15,10 @@ workflow uses the section as the text of the GitHub release, and it stops a bump
 
 ## [Unreleased]
 
+### Changed
+
+- With `--incremental`, an unchanged node can move a very short way when this keeps a changed node near its old place. Before, the changed node went to free room far away.
+
 ## [0.8.2] - 2026-12-29
 
 ### Added
