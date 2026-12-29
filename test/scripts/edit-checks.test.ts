@@ -35,10 +35,8 @@ describe('the rules of the edit corpus', () => {
   it('permit a level 2 with less motion that leaves alone all that the edit did not change', () => {
     const shift = (d: Drawing, id: string, by: number) => { d.items.find(b => b.id === id)!.x += by; return d; };
     const sample = () => { const e = edit('portograph: 3\ngroups: {g: {}}\nnodes: {a: {ports: [p]}, b: {}, c: {label: C2}, d: {group: g}}\nlinks: [[a, b], [b, c], [d, b]]', [0, 1, 2], 'portograph: 3\ngroups: {g: {}}\nnodes: {a: {ports: [p]}, b: {}, c: {label: C1}, d: {group: g}}\nlinks: [[a, b], [b, c], [d, b]]'); e.report.level = 2; return e; };
-    const problems = (change: (d: Drawing) => unknown, way = 300, near = false) => { const e = sample(), first = shift(structuredClone(e.drawing), 'c', way); change(e.drawing); return checks(e, (_more, _firm, _order, beside) => beside && !near ? undefined : first).includes('need'); };
+    const problems = (change: (d: Drawing) => unknown, way = 300) => { const e = sample(), first = shift(structuredClone(e.drawing), 'c', way); change(e.drawing); return checks(e, () => first).includes('need'); };
     expect(problems(() => {})).toBe(false);
-    // Only a drawing in the free room gives way.
-    expect(problems(() => {}, 300, true)).toBe(true);
     // The author changed c only.
     expect(problems(d => shift(d, 'c', 100))).toBe(false);
     expect(problems(d => shift(d, 'c', 100), 50)).toBe(true);
@@ -55,6 +53,7 @@ describe('the rules of the edit corpus', () => {
     const problems = (change: (d: Drawing) => unknown, way = 300, near = false) => { const e = sample(), first = shift(structuredClone(e.drawing), 'c', way); change(e.drawing); return checks(e, (_more, _firm, _order, beside) => beside && !near ? undefined : first).includes('need'); };
     const unit = (() => { const { items, pins } = makeNetwork(parse(text('C2'))), nodes = items.filter(b => b.kind !== 'group'); return Math.sqrt([...nodes, ...pins].reduce((n, r) => n + r.w * r.h, 0) / nodes.length); })();
     expect(problems(d => shift(d, 'a', 10))).toBe(false);
+    // Only a drawing in the free room gives way to it.
     expect(problems(d => shift(d, 'a', 10), 300, true)).toBe(true);
     expect(problems(d => shift(d, 'a', unit / 2 - 0.1))).toBe(false);
     expect(problems(d => shift(d, 'a', unit / 2 + 0.1))).toBe(true);

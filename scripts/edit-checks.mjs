@@ -7,7 +7,7 @@
  *               with a longer search either.
  *   need        A result at level 2 without a gain has no valid drawing at level 1, not with a longer search in other orders either. Or it has less motion
  *               than that one and leaves alone all that the edit did not change (`leavesAlone`), or moves it a very short way only, which
- *               saves a changed node a long one and makes nothing worse to read (`shortShift`). Both only when level 1 has no drawing with each
+ *               saves a changed node a long one and makes nothing worse to read (`shortShift`). That only when level 1 has no drawing with each
  *               object of the edit beside the others.
  *   links       The added and removed links of the report are the ones of the edit.
  *   preference  Each preferred relation that the drawing at level 1 keeps holds in a result at level 2, with a gain or without one.
@@ -294,8 +294,8 @@ export function editProblems(api, edit, levelOne) {
     if (report.gain || (moved.length > 0 && levelOne(LONGER, true))) add('removal', moved);
   }
   const longer = (beside) => ORDERS.reduce((found, order) => found ?? levelOne(LONGER, false, order, beside), undefined), first = report.level === 2 && !report.gain ? longer(false) : undefined;
-  // Only a drawing in the free room gives way to one of level 2.
-  if (first && !(motionOf(old, drawing) < motionOf(old, first) && (leavesAlone(edit) || shortShift(api, edit, first)) && !longer(true))) add('need', ['a longer search finds a valid drawing at level 1']);
+  // Only a drawing in the free room gives way to a short shift.
+  if (first && !(motionOf(old, drawing) < motionOf(old, first) && (leavesAlone(edit) || (shortShift(api, edit, first) && !longer(true))))) add('need', ['a longer search finds a valid drawing at level 1']);
   add('links', linkProblems(edit));
   if (report.level === 2 && next.placement?.some((relation) => relation.strength === 'preferred')) {
     const held = (d) => new Map(api.placementReport(next, d).map((r) => [JSON.stringify([r.operator, r.ids]), r.held])), after = held(drawing), base = levelOne(1);
