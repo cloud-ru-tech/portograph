@@ -121,7 +121,7 @@
     "@resvg/resvg-js": "^2.6.2"
   },
   "overrides": {
-    "minimatch": "^11.0.10"
+    "minimatch": "^11.0.31"
   },
   "browser": "./dist/browser.js"
 }
